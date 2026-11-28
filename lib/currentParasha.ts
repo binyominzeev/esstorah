@@ -41,7 +41,8 @@ function regularReading(day: HDate, direction: 1 | -1): SedraResult {
 }
 
 export function getCurrentParashot(date: Date, nav: NavBook[]): NavParasha[] {
-  return parashotForReading(regularReading(new HDate(date), 1), nav);
+  const day = new HDate(date);
+  return parashotForReading(regularReading(date.getDay() === 6 ? day.add(1, "days") : day, 1), nav);
 }
 
 export interface WeeklyDestination {
