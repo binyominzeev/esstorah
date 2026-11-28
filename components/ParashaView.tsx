@@ -423,6 +423,7 @@ export default function ParashaView({
         sefariaLabel={sefariaLabel}
         mapRef={mapRef}
         onMapDone={markAiDone}
+        onSourceClose={() => setPanelOpen(false)}
         bookmarkTarget={bookmarkTarget}
         commentaries={allCommentaries}
         liveError={liveError}
