@@ -54,6 +54,9 @@ midnight, not at sunset. If a holiday replaces the weekly reading, it opens the 
 regular portion. For a double portion it opens the first part; the second is in the
 sidebar. If the first part is unavailable, the page reports this instead of redirecting.
 This runs in the browser, needs JavaScript, and does not require a calendar API request.
+The arrows beside the chapter numbers navigate to the preceding or following regular
+weekly reading, skipping holiday readings. They open the first part of a double portion;
+unavailable destinations are disabled. The links preserve the selected reading's year.
 
 ## Commentary import
 

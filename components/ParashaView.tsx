@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CommentaryEntry, RowData } from "@/lib/types";
+import Link from "next/link";
+import type { CommentaryEntry, NavBook, RowData } from "@/lib/types";
+import { getAdjacentWeeks, type WeeklyDestination } from "@/lib/currentParasha";
 import { safeEditedCommentaryToHtml, safeMarkdownToHtml } from "@/lib/safeMarkdown";
 import BilingualTable from "./BilingualTable";
 import CommentaryPanel from "./CommentaryPanel";
@@ -34,16 +36,23 @@ function parseLocation(slug: string): { chapter: number; verse: number | null } 
   return { chapter, verse: verse !== null && !Number.isNaN(verse) ? verse : null };
 }
 
+function preserveWeek(href: string): string {
+  const week = new URLSearchParams(window.location.search).get("week");
+  return week === null ? href : `${href}?week=${encodeURIComponent(week)}`;
+}
+
 export default function ParashaView({
   slug,
   rows,
   commentaries,
   chapters,
+  nav,
 }: {
   slug: string;
   chapters: number[];
   rows: RowData[];
   commentaries: CommentaryEntry[];
+  nav: NavBook[];
 }) {
   const { isAdmin } = useAuth();
   const [panelOpen, setPanelOpen] = useState(false);
@@ -58,6 +67,21 @@ export default function ParashaView({
   const [editError, setEditError] = useState("");
   const [edits, setEdits] = useState<LiveEdits>({ verses: {}, commentaries: {} });
   const [editingVerse, setEditingVerse] = useState<string>();
+  const [adjacentWeeks, setAdjacentWeeks] = useState<{ slug: string; previous: WeeklyDestination; next: WeeklyDestination } | null>(null);
+  const [weeklyNavigationError, setWeeklyNavigationError] = useState(false);
+
+  useEffect(() => {
+    try {
+      const week = new URLSearchParams(window.location.search).get("week");
+      const adjacent = getAdjacentWeeks(slug, new Date(), nav, week === null ? undefined : Number(week));
+      setAdjacentWeeks(adjacent && { slug, ...adjacent });
+      setWeeklyNavigationError(false);
+    } catch (error) {
+      console.error("Nem sikerült meghatározni a szomszédos hetiszakaszokat:", error);
+      setAdjacentWeeks(null);
+      setWeeklyNavigationError(true);
+    }
+  }, [slug, nav]);
   const allCommentaries = useMemo(
     () => [...commentaries.filter((c) => !liveCommentaries.some((live) => live.id === c.id)), ...liveCommentaries]
       .map((c) => {
@@ -243,7 +267,7 @@ export default function ParashaView({
       if (skipUrl || commentaryScrollRef.current) return;
       const href = `/${encodeURIComponent(slug)}/${chapter}/${verse}`;
       if (window.location.pathname !== href) {
-        window.history.replaceState(window.history.state, "", href);
+        window.history.replaceState(window.history.state, "", preserveWeek(href));
       }
     }
     function onScroll() {
@@ -312,7 +336,7 @@ export default function ParashaView({
       const key = verseText && extractVerseKey(verseText);
       const match = key?.match(/^ch(\d+)-vrs(\d+)$/);
       if (match) {
-        window.history.pushState(null, "", `/${encodeURIComponent(slug)}/${match[1]}/${match[2]}`);
+        window.history.pushState(null, "", preserveWeek(`/${encodeURIComponent(slug)}/${match[1]}/${match[2]}`));
         activateVerse(Number(match[1]), Number(match[2]), false);
       }
       else setPanelOpen(true);
@@ -326,7 +350,7 @@ export default function ParashaView({
       e.preventDefault();
       const chapter = Number(verseEl.dataset.chapter);
       const verse = Number(verseEl.dataset.verse);
-      window.history.pushState(null, "", verseEl.dataset.href!);
+      window.history.pushState(null, "", preserveWeek(verseEl.dataset.href!));
       setSelectedCommentary(undefined);
       activateVerse(chapter, verse, false);
     }
@@ -344,6 +368,20 @@ export default function ParashaView({
   const sefariaLabel = activeInfo ? `${activeInfo.book ?? ""} ${activeInfo.chapter}:${activeInfo.verse}` : undefined;
 
   const mapRef = activeInfo && activeInfo.book ? `${activeInfo.book}.${activeInfo.chapter}.${activeInfo.verse}` : undefined;
+  const weeklyNavigation = adjacentWeeks?.slug === slug ? adjacentWeeks : null;
+
+  function weekLink(destination: WeeklyDestination, direction: "previous" | "next") {
+    const label = `${direction === "previous" ? "Előző" : "Következő"} heti hetiszakasz: ${destination.parasha.name}`;
+    const arrow = direction === "previous" ? "‹" : "›";
+    if (!destination.parasha.available) {
+      return <button type="button" disabled aria-label={`${label} – még nem érhető el`} title={`${label} – még nem érhető el`}>{arrow}</button>;
+    }
+    return (
+      <Link href={`/${encodeURIComponent(destination.parasha.slug)}?week=${destination.week}`} aria-label={label} title={label}>
+        {arrow}
+      </Link>
+    );
+  }
 
   return (
     <div
@@ -353,8 +391,9 @@ export default function ParashaView({
       onMouseOver={(e) => setHover(e.target, true)}
       onMouseOut={(e) => setHover(e.target, false)}
     >
-      {chapters.length > 1 && (
+      {(chapters.length > 1 || weeklyNavigation) && (
         <nav id="chapter-bar" aria-label="Fejezetek">
+          {weeklyNavigation && weekLink(weeklyNavigation.previous, "previous")}
           {chapters.map((c) => (
             <button
               key={c}
@@ -366,9 +405,11 @@ export default function ParashaView({
               {c}
             </button>
           ))}
+          {weeklyNavigation && weekLink(weeklyNavigation.next, "next")}
         </nav>
       )}
       <div ref={contentRef} className="content reader-content" role="region" aria-label="Tóraszöveg" tabIndex={0}>
+        {weeklyNavigationError && <p className="qmap-error" role="alert">A heti navigáció nem érhető el.</p>}
         {editError && <p className="qmap-error" role="alert">{editError}</p>}
         <BilingualTable rows={rows} slug={slug} isAdmin={isAdmin} edits={edits.verses} editing={editingVerse}
           onEdit={setEditingVerse} onClose={() => setEditingVerse(undefined)}
@@ -391,7 +432,7 @@ export default function ParashaView({
         selectedCommentary={selectedCommentary}
         onSelectVerse={(chapter, verse) => {
           setSelectedCommentary(undefined);
-          const href = `/${encodeURIComponent(slug)}/${chapter}/${verse}`;
+          const href = preserveWeek(`/${encodeURIComponent(slug)}/${chapter}/${verse}`);
           if (commentaryScrollRef.current) clearTimeout(commentaryScrollRef.current.timer);
           const timer = setTimeout(() => {
             if (commentaryScrollRef.current?.href !== href) return;
