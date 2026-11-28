@@ -320,6 +320,8 @@ body.panels-collapsed #chapter-bar{ left:70px; right:20px; }
 
 @media (min-width:981px){
     .reader-content{
+        position:fixed;
+        inset:0;
         height:100vh;
         min-height:0;
         overflow-y:auto;

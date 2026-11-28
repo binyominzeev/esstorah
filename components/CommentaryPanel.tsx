@@ -22,7 +22,6 @@ export default function CommentaryPanel({
   sefariaLabel,
   mapRef,
   onMapDone,
-  onSourceClose,
   bookmarkTarget,
   commentaries,
   liveError,
@@ -39,7 +38,6 @@ export default function CommentaryPanel({
   sefariaLabel?: string;
   mapRef?: string;
   onMapDone?: (ref: string) => void;
-  onSourceClose: () => void;
   bookmarkTarget?: { ref: string; kind: "question" | "answer"; text: string };
   commentaries: CommentaryEntry[];
   liveError?: string;
@@ -226,7 +224,7 @@ export default function CommentaryPanel({
       </div>
       {!activeInfo && tab !== "commentaries" && <div className="panel-empty"><div className="seal">א</div>Kattints egy pászukra a kapcsolódó tartalomhoz.</div>}
       <div id="panel-questions" role="tabpanel" aria-labelledby="tab-questions" hidden={tab !== "questions" || !activeInfo}>
-        {mapRef && <QuestionMap parasha={parasha} mapRef={mapRef} onDone={onMapDone} onSourceClose={onSourceClose} bookmarkTarget={bookmarkTarget} />}
+        {mapRef && <QuestionMap parasha={parasha} mapRef={mapRef} onDone={onMapDone} bookmarkTarget={bookmarkTarget} />}
       </div>
       <div id="panel-commentaries" role="tabpanel" aria-labelledby="tab-commentaries" hidden={tab !== "commentaries"}>
         {liveError && <p className="qmap-error" role="alert">{liveError}</p>}

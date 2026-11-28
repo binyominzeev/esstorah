@@ -13,13 +13,11 @@ export default function QuestionMap({
   parasha,
   mapRef,
   onDone,
-  onSourceClose,
   bookmarkTarget,
 }: {
   parasha: string;
   mapRef: string;
   onDone?: (ref: string) => void;
-  onSourceClose: () => void;
   bookmarkTarget?: { ref: string; kind: "question" | "answer"; text: string };
 }) {
   const [status, setStatus] = useState<Status | null>(null);
@@ -31,11 +29,6 @@ export default function QuestionMap({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const current = useRef(mapRef);
   current.current = mapRef;
-
-  function closeSource() {
-    setSource(null);
-    onSourceClose();
-  }
 
   // Responses for a verse the user already left are ignored.
   const call = useCallback(async (ref: string, method: "GET" | "POST", suffix = ""): Promise<Status | null> => {
@@ -146,7 +139,7 @@ export default function QuestionMap({
 
   return (
     <div className="qmap">
-      <SourceDialog source={source} onClose={closeSource} />
+      <SourceDialog source={source} onClose={() => setSource(null)} />
       {status && !done && (
         <button type="button" className="qmap-btn" onClick={generate} disabled={busy}>
           AI kérdés-válasz kommentár
