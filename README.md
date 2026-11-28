@@ -48,6 +48,13 @@ Open http://localhost:3000. Deep verse links like `/Softim/17/14` and chapter li
 `/Softim`) — use `npm run build` + a static server with the nginx rewrite (see below) to test
 those, or just open `/Softim` and click a verse.
 
+The home page uses the visitor's local date and Hebcal's diaspora schedule to open the
+portion for the coming Shabbat (or that Shabbat itself); the week changes on Sunday at
+midnight, not at sunset. If a holiday replaces the weekly reading, it opens the next
+regular portion. For a double portion it opens the first part; the second is in the
+sidebar. If the first part is unavailable, the page reports this instead of redirecting.
+This runs in the browser, needs JavaScript, and does not require a calendar API request.
+
 ## Commentary import
 
 The right panel has separate tabs for AI questions, commentaries on the selected

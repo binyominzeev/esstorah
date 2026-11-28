@@ -19,8 +19,8 @@ export default function Sidebar({ nav }: { nav: NavBook[] }) {
   useEffect(() => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
-      // on mobile, show the menu open by default so it can be used without an extra tap
-      if (window.matchMedia("(max-width: 980px)").matches) setOpen(true);
+      // On mobile, open the menu initially except when the home page redirects.
+      if (activeSlug && window.matchMedia("(max-width: 980px)").matches) setOpen(true);
     } else {
       setOpen(false);
     }

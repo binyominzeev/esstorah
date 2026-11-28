@@ -1,8 +1,6 @@
+import CurrentParashaRedirect from "@/components/CurrentParashaRedirect";
+import { getNavStructure } from "@/lib/content";
+
 export default function HomePage() {
-  return (
-    <>
-      <div className="content">&nbsp;</div>
-      <div className="commentary-container">&nbsp;</div>
-    </>
-  );
+  return <CurrentParashaRedirect nav={getNavStructure()} />;
 }
