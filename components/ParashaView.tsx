@@ -468,14 +468,16 @@ export default function ParashaView({
       <div ref={contentRef} className="content reader-content" role="region" aria-label="Tóraszöveg" tabIndex={0}>
         {weeklyNavigationError && <p className="qmap-error" role="alert">A heti navigáció nem érhető el.</p>}
         {editError && <p className="qmap-error" role="alert">{editError}</p>}
-        {translationError && <p className="qmap-error" role="alert">{translationError}</p>}
+        {translationError && <p className="qmap-error" role="alert">
+          {isAdmin ? translationError : "A szöveg frissítése nem sikerült."}
+        </p>}
         {previewError && <p className="qmap-error" role="alert">{previewError}</p>}
         {isAdmin && <button type="button" className="translation-preview-toggle" onClick={() => {
           setEditingVerse(undefined);
           setPreviewAi((value) => !value);
         }}>{previewAi ? "Vissza a publikus fordításhoz" : "AI-fordítás előnézete"}</button>}
-        {(publicTranslation.mode !== "traditional" || (isAdmin && previewAi)) && (
-          <p className="translation-note">{isAdmin && previewAi ? "Adminisztrátori AI-előnézet" : "AI-fordítás"};
+        {isAdmin && (publicTranslation.mode !== "traditional" || previewAi) && (
+          <p className="translation-note">{previewAi ? "Adminisztrátori AI-előnézet" : "AI-fordítás"};
             {" "}ahol nincs megfelelő fordítás, a hagyományos szöveg látható.</p>
         )}
         <BilingualTable rows={rows} slug={slug} isAdmin={isAdmin} edits={edits.verses} aiVerses={aiVerses} editing={editingVerse}
