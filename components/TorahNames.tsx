@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { highlightNameChanges } from "@/lib/nameChanges";
 import { useAuth } from "./AuthProvider";
 
 type Selection = { text: string; ref: string };
@@ -10,7 +11,8 @@ type Preview = {
   unresolved: { parasha: string; ref: string; hebrew: string; markdown: string; reason?: string }[];
   skipped: { parasha: string; line: number }[];
 };
-type Job = { id: string; state: string; progress: number; total: number; error: string };
+type Job = { id: string; state: string; progress: number; total: number; error: string; selected?: string | null; canonical?: string | null };
+type JobDetail = Job & { result: Preview | null; applied_ids: number[]; undone: boolean };
 type Overview = {
   rules: { hebrew: string; canonical: string }[];
   jobs: Job[];
@@ -25,9 +27,10 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
   const [opened, setOpened] = useState(false);
   const [overview, setOverview] = useState<Overview>();
   const [jobId, setJobId] = useState("");
-  const [job, setJob] = useState<(Job & { result: Preview | null })>();
+  const [job, setJob] = useState<JobDetail>();
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -53,7 +56,7 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
   }, [request]);
   const loadJob = useCallback(async (id: string) => {
     const response = await request(`/admin/torah-names/preview/${id}`);
-    return await response.json() as Job & { result: Preview | null };
+    return await response.json() as JobDetail;
   }, [request]);
 
   useEffect(() => {
@@ -86,10 +89,11 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
   async function perform(action: () => Promise<void>) {
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       await action();
-      await loadOverview();
       window.dispatchEvent(new Event("content-edited"));
+      await loadOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : "A művelet nem sikerült.");
     } finally {
@@ -111,6 +115,7 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
           <button type="button" aria-label="Bezárás" onClick={() => dialog.current?.close()}>×</button>
         </div>
         {error && <p className="upload-error" role="alert">{error}</p>}
+        {notice && <p role="status">{notice}</p>}
         <p>Jelölj ki egy magyar vagy héber nevet a szövegben, majd nyisd meg ezt az ablakot. A kijelölésnek egy versen belül kell lennie.</p>
         <p>Kijelölt név: <strong>{selection ? `${selection.text} (${selection.ref})` : "nincs"}</strong></p>
         <label>Kívánt névalak{" "}
@@ -138,6 +143,7 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
             <summary>Korábbi keresések</summary>
             {overview.jobs.map((entry) => <p key={entry.id}>
               <button type="button" onClick={() => { if (entry.id !== jobId) { setJob(undefined); setJobId(entry.id); } }}>
+                {entry.selected && entry.canonical ? `${entry.selected} → ${entry.canonical} – ` : ""}
                 {entry.state} ({entry.progress}/{entry.total}) – {entry.id.slice(0, 8)}
               </button> {entry.error}
             </p>)}
@@ -153,23 +159,34 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
             </p>)}
           </details>
         </>}
-        {job && <p role="status">Keresés: {job.state} ({job.progress}/{job.total}) {job.error}</p>}
-        {job?.state === "done" && job.result && <>
+        {job && <p role="status">Keresés: {job.state === "done" ? "előnézet" : job.state === "applied" ?
+          (job.undone ? "visszavonva" : "alkalmazva") : job.state} ({job.progress}/{job.total}) {job.error}</p>}
+        {(job?.state === "done" || job?.state === "applied") && job.result && <>
           <p>Héber név: <strong>{job.result.hebrew}</strong>; kívánt alak: <strong>{job.result.canonical}</strong></p>
-          <p>A kiválasztott AI-fordítások változnak; a hagyományos szöveg nem. A már publikált AI-szakaszok azonnal megváltoznak. A szabály a jövőbeli fordításokba is bekerül.</p>
+          {job.state === "done" ? <p>A bejelölt AI-versek módosulnak a lenti gomb megnyomásakor; a hagyományos szöveg nem. A már publikált AI-szakaszok azonnal megváltoznak. A szabály a jövőbeli fordításokba is bekerül.</p> :
+            <p>A mentéskor {job.applied_ids.length} vers módosult{job.undone ? ", ezt azóta visszavontad" : ""}. Az itt látható szöveg a mentéskori előnézet, azóta szerkesztés történhetett.</p>}
+          {job.state === "applied" && !job.undone && job.result.proposals.length > job.applied_ids.length &&
+            <div className="translation-actions">
+              <button type="button" disabled={busy} onClick={() => void perform(async () => {
+                const response = await post(`/admin/torah-names/preview/${jobId}/remaining`);
+                const next: { id: string; count: number } = await response.json();
+                setJob(undefined); setJobId(next.id);
+                setNotice(`${next.count} korábban kihagyott találat új előnézete elkészült, AI-hívás nélkül. Ellenőrizd és alkalmazd a kiválasztottakat.`);
+              })}>Kihagyott találatok új előnézete AI-hívás nélkül</button>
+            </div>}
           <div className="translation-verses">
             {job.result.proposals.map((proposal) => <details key={proposal.id}>
               <summary>{proposal.parasha} · {proposal.ref} {proposal.published ? "– ÉLES" : ""}</summary>
-              <label><input type="checkbox" checked={checked.has(proposal.id)} onChange={(event) => {
+              {job.state === "done" ? <label><input type="checkbox" checked={checked.has(proposal.id)} onChange={(event) => {
                 setChecked((previous) => {
                   const next = new Set(previous);
                   if (event.target.checked) next.add(proposal.id); else next.delete(proposal.id);
                   return next;
                 });
-              }} /> Ezt módosítom</label>
+              }} /> Ezt módosítom</label> : <p>{job.applied_ids.includes(proposal.id) ? "Alkalmazva" : "Kihagyva"} a mentéskor</p>}
               <p>Héber: {proposal.hebrew}</p>
-              <p>Előtte: {proposal.markdown}</p>
-              <p>Utána: {proposal.after}</p>
+              <p>Előtte: <HighlightedChange text={proposal.markdown} other={proposal.after} /></p>
+              <p>Utána: <HighlightedChange text={proposal.after} other={proposal.markdown} /></p>
             </details>)}
           </div>
           <details>
@@ -183,14 +200,23 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
             <summary>Forráseltérés miatt kihagyott sorok ({job.result.skipped.length})</summary>
             {job.result.skipped.map((entry) => <p key={`${entry.parasha}:${entry.line}`}>{entry.parasha} · {entry.line}. sor</p>)}
           </details>
-          <div className="translation-actions">
+          {job.state === "done" && <div className="translation-actions">
             <button type="button" disabled={busy} onClick={() => void perform(async () => {
-              await post(`/admin/torah-names/preview/${jobId}/apply`, { ids: [...checked] });
-              setJob(undefined); setJobId("");
+              const ids = [...checked];
+              const response = await post(`/admin/torah-names/preview/${jobId}/apply`, { ids });
+              const result: { count: number } = await response.json();
+              setJob((previous) => previous ? { ...previous, state: "applied", applied_ids: ids, undone: false } : previous);
+              setNotice(`A névszabályt és ${result.count} AI-vers módosítását elmentetted. A hagyományos szöveg nem változott; a módosítások az AI-fordítás előnézetében láthatók.`);
             })}>Szabály mentése és {checked.size} módosítás alkalmazása</button>
-          </div>
+            {checked.size === 0 && <p role="alert">Nincs bejelölt csere: csak a szabály mentődik, meglévő vers nem változik.</p>}
+          </div>}
         </>}
       </dialog>
     </>
   );
+}
+
+function HighlightedChange({ text, other }: { text: string; other: string }) {
+  return <>{highlightNameChanges(text, other).map((part, index) =>
+    part.changed ? <mark key={index}>{part.text}</mark> : part.text)}</>;
 }

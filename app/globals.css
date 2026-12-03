@@ -220,6 +220,7 @@ body.panels-collapsed #chapter-bar{ left:70px; right:20px; }
 .translation-verses details{ padding:10px; border:1px solid var(--ink-line); border-radius:8px; overflow-wrap:anywhere; }
 .translation-verses summary{ cursor:pointer; color:var(--gold-bright); }
 .translation-verses summary a{ text-decoration:underline; }
+.translation-verses mark{ background:#f3d16a; color:#211b0d; border-radius:2px; padding:0 2px; }
 .translation-job-error{ display:block; white-space:pre-wrap; color:#d98c8c; }
 .translation-preview-toggle{ margin:0 0 8px; padding:6px 10px; border:1px solid var(--gold-dim); border-radius:6px; background:var(--ink); color:var(--gold-bright); cursor:pointer; }
 .translation-note{ font:13px/1.5 var(--font-ui); color:var(--text-light-soft); }

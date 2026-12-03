@@ -146,6 +146,12 @@ Applying saves the name rule for future AI translations and changes the
 selected existing AI verses immediately, including any already published
 portions. The dialog lists previous searches and provides conflict-checked
 undo of the selected changes and rule; later generated verses are not undone.
+An applied search can be reopened under **Korábbi keresések** to see which
+suggestions were applied or skipped. These are historical previews. Skipped
+suggestions can be reopened without another AI call if their sources, rule
+and translations remain unchanged; otherwise a new search is required. With no selected
+suggestions, only the rule is saved. To see the edited text when a portion
+still publishes the traditional translation, use **AI-fordítás előnézete**.
 A search continues after closing the dialog, but is interrupted by an
 API restart. Searches use the configured AI provider and incur costs. If a
 translation, source, publication setting or name rule changes meanwhile,

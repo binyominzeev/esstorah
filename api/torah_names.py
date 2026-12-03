@@ -270,10 +270,18 @@ async def start_preview(data: NameRequest, _: None = Depends(require_admin)):
 def preview(job_id: str, _: None = Depends(require_admin)):
     with closing(database(content_path().resolve())) as db:
         row = db.execute("SELECT state,progress,total,error,result FROM torah_name_jobs WHERE id=?", (job_id,)).fetchone()
+        history = db.execute("SELECT data,undone FROM torah_name_history WHERE id=?", (job_id,)).fetchone()
     if not row:
         raise HTTPException(404, "A névkeresés nem található.")
+    result = json.loads(row[4]) if row[4] else None
+    applied_ids = []
+    if history and result:
+        changes = json.loads(history[0])["changes"]
+        refs = {(change["parasha"], change["ref"]) for change in changes}
+        applied_ids = [proposal["id"] for proposal in result["proposals"]
+                       if (proposal["parasha"], proposal["ref"]) in refs]
     return {"state": row[0], "progress": row[1], "total": row[2], "error": row[3],
-            "result": json.loads(row[4]) if row[4] else None}
+            "result": result, "applied_ids": applied_ids, "undone": bool(history and history[1])}
 
 
 @router.post("/admin/torah-names/preview/{job_id}/apply")
@@ -328,6 +336,54 @@ def apply(job_id: str, data: ApplyRequest, _: None = Depends(require_admin)):
     return {"count": len(data.ids), "id": job_id}
 
 
+@router.post("/admin/torah-names/preview/{job_id}/remaining")
+def remaining(job_id: str, _: None = Depends(require_admin)):
+    root = content_path().resolve()
+    with closing(database(root)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT j.result,h.data,h.undone FROM torah_name_jobs j "
+                         "JOIN torah_name_history h ON h.id=j.id WHERE j.id=? AND j.state='applied'",
+                         (job_id,)).fetchone()
+        if not row or row[2]:
+            raise HTTPException(409, "Az alkalmazott keresés nem érhető el vagy visszavontad.")
+        result, history = json.loads(row[0]), json.loads(row[1])
+        applied = {(change["parasha"], change["ref"]) for change in history["changes"]}
+        proposals = [p for p in result["proposals"] if (p["parasha"], p["ref"]) not in applied]
+        if not proposals:
+            raise HTTPException(409, "Nincs korábban kihagyott találat.")
+        expected = {key: result[key] for key in ("hebrew", "canonical", "selected", "context_hebrew", "context_hungarian")}
+        rules = translation.name_rules(db)
+        if expected not in rules:
+            raise HTTPException(409, "A névszabály megváltozott; új keresés szükséges.")
+        if db.execute("SELECT 1 FROM torah_jobs WHERE state IN ('queued','running') LIMIT 1").fetchone():
+            raise HTTPException(409, "Fordítás fut; várd meg a végét.")
+        source_cache = {}
+        for key in {p["parasha"] for p in proposals}:
+            path = (root / key).resolve()
+            if not path.is_relative_to(root):
+                raise HTTPException(409, "Érvénytelen forrás; új keresés szükséges.")
+            verses, _ = translation.load_source(root, path, db)
+            if revision(verses) != result["sources"].get(key):
+                raise HTTPException(409, "Egy érintett forrás megváltozott; új keresés szükséges.")
+            source_cache[key] = {verse["ref"]: verse for verse in verses}
+        for proposal in proposals:
+            key, ref = proposal["parasha"], proposal["ref"]
+            current = translation.translation_rows(db, key).get(ref)
+            if not current or translation.make_revision(current) != proposal["revision"]:
+                raise HTTPException(409, "Egy kihagyott fordítás megváltozott; új keresés szükséges.")
+            source = source_cache[key].get(ref)
+            proposal["published"] = bool(source and translation.publication_mode(db, key) == "ai"
+                                         and translation.is_current(source, current))
+        result["proposals"] = proposals
+        result["sources"] = {key: result["sources"][key] for key in source_cache}
+        result["snapshot"] = snapshot(db)
+        result["rules_revision"] = revision(rules)
+        new_id = uuid.uuid4().hex
+        db.execute("INSERT INTO torah_name_jobs VALUES (?, 'done', ?, ?, '', ?)",
+                   (new_id, len(proposals), len(proposals), json.dumps(result, ensure_ascii=False)))
+    return {"id": new_id, "count": len(proposals)}
+
+
 @router.post("/admin/torah-names/{job_id}/undo")
 def undo(job_id: str, _: None = Depends(require_admin)):
     root = content_path().resolve()
@@ -366,10 +422,13 @@ def undo(job_id: str, _: None = Depends(require_admin)):
 @router.get("/admin/torah-names")
 def overview(_: None = Depends(require_admin)):
     with closing(database(content_path().resolve())) as db:
-        jobs = db.execute("SELECT id,state,progress,total,error FROM torah_name_jobs ORDER BY rowid DESC LIMIT 20").fetchall()
+        jobs = db.execute("SELECT id,state,progress,total,error,"
+                          "json_extract(NULLIF(result,''),'$.selected'),"
+                          "json_extract(NULLIF(result,''),'$.canonical') "
+                          "FROM torah_name_jobs ORDER BY rowid DESC LIMIT 20").fetchall()
         history = db.execute("SELECT id,data,undone FROM torah_name_history ORDER BY rowid DESC LIMIT 20").fetchall()
         return {"rules": translation.name_rules(db),
-                "jobs": [dict(zip(("id", "state", "progress", "total", "error"), row)) for row in jobs],
+                "jobs": [dict(zip(("id", "state", "progress", "total", "error", "selected", "canonical"), row)) for row in jobs],
                 "history": [{"id": row[0], "canonical": json.loads(row[1])["canonical"],
                              "hebrew": json.loads(row[1])["hebrew"], "undone": bool(row[2])} for row in history]}
 

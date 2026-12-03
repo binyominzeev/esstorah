@@ -257,10 +257,16 @@ class TorahTranslationTests(unittest.TestCase):
         self.assertEqual([(v["parasha"], v["ref"]) for v in result["unresolved"]], [(self.key, "29:3")])
         response = self.client.post("/api/admin/torah-names/preview/test/apply", json={"ids": [0, 1]})
         self.assertEqual(response.status_code, 200, response.text)
+        saved = self.client.get("/api/admin/torah-names/preview/test").json()
+        self.assertEqual(saved["state"], "applied")
+        self.assertEqual(saved["applied_ids"], [0, 1])
+        self.assertFalse(saved["undone"])
+        self.assertEqual(saved["result"]["proposals"][0]["markdown"], "**Júda** és [[Júda|Júda]]")
         self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"]["29:2"], "Jehudának szólt")
         rule = self.client.get("/api/admin/torah-names").json()["rules"][0]
         self.assertEqual((rule["hebrew"], rule["canonical"], rule["selected"]), ("יהודה", "Jehuda", "Júda"))
         self.assertEqual(self.client.post("/api/admin/torah-names/test/undo").status_code, 200)
+        self.assertTrue(self.client.get("/api/admin/torah-names/preview/test").json()["undone"])
         self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"]["29:2"], "Júdának szólt")
         self.assertEqual(self.client.get("/api/admin/torah-names").json()["rules"], [])
 
@@ -274,6 +280,7 @@ class TorahTranslationTests(unittest.TestCase):
         with closing(names.database(self.root)) as db, db:
             db.execute("UPDATE torah_translations SET markdown='Júdának szólt' WHERE parasha=? AND item='29:2'", (self.key,))
         self.assertEqual(self.client.post("/api/admin/torah-names/preview/test/apply", json={"ids": [0]}).status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/torah-names/preview/test").json()["applied_ids"], [0])
         with closing(names.database(self.root)) as db, db:
             db.execute("UPDATE torah_translations SET markdown='Kézi javítás' WHERE parasha=? AND item='29:1'", (self.key,))
         self.assertEqual(self.client.post("/api/admin/torah-names/test/undo").status_code, 409)
@@ -304,6 +311,40 @@ class TorahTranslationTests(unittest.TestCase):
         with closing(translation.database(self.root)) as db:
             self.assertEqual(translation.translation_rows(db, self.key), {})
             self.assertEqual(db.execute("SELECT state FROM torah_jobs WHERE parasha=?", (self.key,)).fetchone()[0], "error")
+
+    def test_name_rule_only_save_has_no_applied_verses(self):
+        self.admin()
+        self.name_fixture()
+        self.discover_names()
+        response = self.client.post("/api/admin/torah-names/preview/test/apply", json={"ids": []})
+        self.assertEqual(response.json()["count"], 0)
+        saved = self.client.get("/api/admin/torah-names/preview/test").json()
+        self.assertEqual(saved["state"], "applied")
+        self.assertEqual(saved["applied_ids"], [])
+        self.assertEqual(len(saved["result"]["proposals"]), 2)
+        with closing(names.database(self.root)) as db:
+            self.assertEqual(translation.translation_rows(db, self.key)["29:1"]["markdown"], "**Júda** és [[Júda|Júda]]")
+        restored = self.client.post("/api/admin/torah-names/preview/test/remaining")
+        self.assertEqual(restored.status_code, 200, restored.text)
+        new_id = restored.json()["id"]
+        preview = self.client.get(f"/api/admin/torah-names/preview/{new_id}").json()
+        self.assertEqual([p["id"] for p in preview["result"]["proposals"]], [0, 1])
+        self.assertEqual(self.client.post(f"/api/admin/torah-names/preview/{new_id}/apply", json={"ids": [0]}).status_code, 200)
+        with closing(names.database(self.root)) as db:
+            self.assertEqual(translation.translation_rows(db, self.key)["29:1"]["markdown"], "**Jehuda** és [[Júda|Júda]]")
+
+    def test_remaining_preview_checks_changes_and_keeps_original_applied_verses_out(self):
+        self.admin()
+        self.name_fixture()
+        self.discover_names()
+        self.assertEqual(self.client.post("/api/admin/torah-names/preview/test/apply", json={"ids": [0]}).status_code, 200)
+        response = self.client.post("/api/admin/torah-names/preview/test/remaining")
+        self.assertEqual(response.status_code, 200, response.text)
+        preview = self.client.get(f"/api/admin/torah-names/preview/{response.json()['id']}").json()
+        self.assertEqual([p["id"] for p in preview["result"]["proposals"]], [1])
+        with closing(names.database(self.root)) as db, db:
+            db.execute("UPDATE torah_translations SET markdown='Kézi javítás' WHERE parasha=? AND item='29:2'", (self.key,))
+        self.assertEqual(self.client.post("/api/admin/torah-names/preview/test/remaining").status_code, 409)
 
     def test_name_replacement_protects_markup_and_word_boundaries(self):
         self.assertEqual(names.replace_words("**Júda** [[Júda|Júda]] [Júda](Júda.md) Júdával",
@@ -360,7 +401,9 @@ class TorahTranslationTests(unittest.TestCase):
                     time.sleep(0.02)
                 self.assertEqual(job["state"], "done")
                 self.assertEqual(job["result"]["proposals"][0]["after"], "**Jehuda** és [[Júda|Júda]]")
-                self.assertIn(job_id, [entry["id"] for entry in client.get("/api/admin/torah-names").json()["jobs"]])
+                jobs = client.get("/api/admin/torah-names").json()["jobs"]
+                saved_job = next(entry for entry in jobs if entry["id"] == job_id)
+                self.assertEqual((saved_job["selected"], saved_job["canonical"]), ("Júda", "Jehuda"))
 
 
 if __name__ == "__main__":
