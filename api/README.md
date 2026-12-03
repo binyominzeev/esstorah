@@ -80,7 +80,11 @@ one; if unset, audience validation is disabled as in the setup guide. Access
 and refresh tokens are stored in browser localStorage, so an XSS in the main
 site can expose them. Generated map pages are sandboxed, including when opened
 directly, to isolate their scripts from the site's storage. Serve the site over
-HTTPS in production.
+HTTPS in production. Access tokens are refreshed automatically; temporary
+refresh errors are retried without clearing the session. A refresh token rejected
+or revoked by Pocket ID still requires signing in again. Token changes sync
+between open tabs without reloading the page, while an explicit sign-out is
+shared.
 
 The SQLite database defaults to `api/data/bookmarks.sqlite3`; its directory must
 be writable by the API user. Keep it outside ephemeral deployments and back it
