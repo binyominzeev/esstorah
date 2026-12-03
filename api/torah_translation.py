@@ -205,13 +205,15 @@ def overview(_: None = Depends(require_admin)):
                         refs = {v["ref"] for v in verses}
                         entries.append({"book": book.name, "name": parasha.name, "slug": slug,
                                         "total": len(verses), "translated": len(refs & rows.keys()),
+                                        "available": sum(1 for v in verses if v["ref"] in rows
+                                                         and is_current(v, rows[v["ref"]])),
                                         "approved": sum(1 for v in verses if v["ref"] in rows
                                                         and rows[v["ref"]]["approved"] and is_current(v, rows[v["ref"]])),
                                         "issues": len(issues)})
                     except (OSError, ValueError, sqlite3.Error):
                         log.exception("Could not inspect %s", key)
                         entries.append({"book": book.name, "name": parasha.name, "slug": slug,
-                                        "total": 0, "translated": 0, "approved": 0, "issues": 1,
+                                        "total": 0, "translated": 0, "available": 0, "approved": 0, "issues": 1,
                                         "error": "A forrás nem olvasható."})
         return {"mode": mode[0] if mode else "traditional", "parashot": entries}
     except (OSError, ValueError, sqlite3.Error) as exc:
@@ -221,7 +223,7 @@ def overview(_: None = Depends(require_admin)):
 
 @router.put("/admin/torah-translations/mode")
 def set_mode(setting: Setting, _: None = Depends(require_admin)):
-    if setting.mode not in ("traditional", "ai"):
+    if setting.mode not in ("traditional", "ai", "ai_all"):
         raise HTTPException(422, "Ismeretlen fordítási mód.")
     with closing(database(content_path().resolve())) as db, db:
         db.execute("INSERT OR REPLACE INTO torah_settings VALUES ('mode', ?)", (setting.mode,))
@@ -234,10 +236,10 @@ def public_translation(slug: str):
     with closing(database(root)) as db:
         mode = db.execute("SELECT value FROM torah_settings WHERE key='mode'").fetchone()
         mode = mode[0] if mode else "traditional"
-        rows = translation_rows(db, str(parasha.relative_to(root))) if mode == "ai" else {}
-        source, _ = load_source(root, parasha, db) if mode == "ai" else ([], [])
+        rows = translation_rows(db, str(parasha.relative_to(root))) if mode in ("ai", "ai_all") else {}
+        source, _ = load_source(root, parasha, db) if mode in ("ai", "ai_all") else ([], [])
     return {"mode": mode, "verses": {v["ref"]: rows[v["ref"]]["markdown"] for v in source
-                                      if v["ref"] in rows and rows[v["ref"]]["approved"]
+                                      if v["ref"] in rows and (mode == "ai_all" or rows[v["ref"]]["approved"])
                                       and is_current(v, rows[v["ref"]])}}
 
 

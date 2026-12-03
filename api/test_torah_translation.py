@@ -115,6 +115,26 @@ class TorahTranslationTests(unittest.TestCase):
         self.assertTrue(self.client.get(self.url).json()["verses"][0]["stale"])
         self.assertEqual(self.client.put(self.url + "/29:1/approval", json={"revision": self.client.get(self.url + "/29:1").json()["revision"], "approved": True}).status_code, 409)
 
+    def test_global_switch_publishes_all_current_translations_without_approval(self):
+        self.assertEqual(self.client.put("/api/admin/torah-translations/mode", json={"mode": "ai_all"}).status_code, 401)
+        self.admin()
+        self.assertEqual(self.client.put("/api/admin/torah-translations/mode", json={"mode": "ai_all"}).status_code, 200)
+        self.generate_direct(self.valid_result())
+        public = self.client.get("/api/torah-translations/Vajece").json()
+        self.assertEqual(public["mode"], "ai_all")
+        self.assertEqual(public["verses"], {"29:1": "**Új** [[note|jegyzet]]", "29:2": "Más fordítás"})
+        summary = self.client.get("/api/admin/torah-translations").json()["parashot"][0]
+        self.assertEqual((summary["available"], summary["total"]), (2, 3))
+
+        current = self.client.get(self.url + "/29:1").json()
+        self.assertEqual(self.client.put(self.url + "/29:1", json={**current, "markdown": "**Javított** [[note|jegyzet]]"}).status_code, 200)
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"]["29:1"], "**Javított** [[note|jegyzet]]")
+        with closing(translation.database(self.root)) as db, db:
+            db.execute("INSERT INTO edits VALUES (?,?,?,?)", (self.key, "verse", "29:1", json.dumps({"markdown": "Megváltozott"})))
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"], {"29:2": "Más fordítás"})
+        self.assertEqual(self.client.put("/api/admin/torah-translations/mode", json={"mode": "traditional"}).status_code, 200)
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"], {})
+
     def test_generation_failure_does_not_save_partial_response(self):
         self.generate_direct(self.result([{"ref": "29:1", "markdown": "fél"}]))
         self.admin()

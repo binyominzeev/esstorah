@@ -115,17 +115,19 @@ but are not written back to the local vault.
 ## AI Torah translation
 
 Admins can open **Fordítások** in the sidebar to see progress by portion and
-verse, generate missing translations, inspect errors, and approve or revoke
-individual verses. The traditional text and its edits remain separate. Use
-**AI-fordítás előnézete** on a portion to view drafts and edit a generated
-verse in place. Saving an AI edit revokes its approval; review and approve it
-again in the dialog.
+verse, generate missing translations and inspect errors. The traditional text
+and its edits remain separate. Use **AI-fordítás előnézete** on a portion to
+view and edit generated verses in place.
 
-The public setting defaults to **Hagyományos**. In AI mode, only approved
-translations whose Hebrew and traditional source are unchanged are displayed;
-other verses retain the traditional text. Both modes are available without a
-rebuild. If the live API is unavailable, the static traditional text is shown
-with an error. The original paragraph layout and verse markers remain in
+The public setting defaults to **Hagyományos**. The **AI-fordítás közzététele**
+button switches all portions to the AI translation wherever one exists and its
+Hebrew and traditional source are unchanged. Other verses retain the traditional
+text. New or edited translations become public in AI mode without individual
+approval; switch back using **Hagyományos fordítás közzététele**. Both modes are
+available without a rebuild. If an earlier installation was already in the
+old, approved-only AI mode, it remains there until an admin explicitly presses
+the new AI publication button. If the live API is unavailable, the static
+traditional text is shown with an error. The original paragraph layout and verse markers remain in
 place. Bold emphasis and commentary links are requested in the translation;
 link preservation and Markdown syntax are checked automatically, but the
 meaning and placement of emphasis must be reviewed by an admin.
@@ -142,14 +144,14 @@ An entire portion can be queued at once, but is processed in smaller batches
 of up to 20 verses. Model calls use the configured provider and incur its
 normal costs. Failed batches of missing verses can be retried without
 overwriting existing translations. To regenerate existing translations,
-explicitly select the overwrite option: this also replaces manual edits and
-revokes approval. A single existing verse can also be regenerated separately
-after confirmation.
+explicitly select the overwrite option: this also replaces manual edits and,
+in AI mode, publishes the new result. A single existing verse can also be
+regenerated separately after confirmation.
 Source rows with mismatched Hebrew and Hungarian verse markers are reported
 and skipped rather than guessed. Correct the source files and rebuild the
 static site before translating those rows. If either source or a traditional
 edit changes, existing AI translations are marked stale and are not published
-until regenerated and reviewed. See [api/README.md](api/README.md#ai-torah-translation)
+until regenerated. See [api/README.md](api/README.md#ai-torah-translation)
 for storage, process and backup details.
 
 ## Build

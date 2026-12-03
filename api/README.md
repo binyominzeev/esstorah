@@ -138,7 +138,7 @@ reports the error and displays its static build instead.
 The admin translation manager and public selection use the same persistent
 `CONTENT_PATH/.mytorah-edits.sqlite3` database as inline edits. Back up the
 database with the content directory, including hidden files. AI translations,
-approval state, errors and the global public selection are server-side only;
+errors and the global public selection are server-side only;
 they are not uploaded to the local vault. A static rebuild or FTP sync does
 not erase them.
 
@@ -153,8 +153,11 @@ execution is in-process and startup marks unfinished jobs interrupted. After
 a restart, use the manager to retry missing verses; successfully saved batches
 remain intact. Errors and model truncation are shown in the manager.
 
-The manager endpoints require the existing verified `admins` group; the public
-endpoint returns only current approved translations when AI mode is selected.
+The manager endpoints require the existing verified `admins` group; in the new
+AI mode, the public endpoint returns every current translation, without
+per-verse approval. An existing `ai` setting retains the previous approved-only
+behavior until an admin explicitly switches to the new `ai_all` mode. Existing
+approval data is preserved for compatibility; it does not limit `ai_all`.
 The model sees the Hebrew, traditional verse and immediate Hebrew context.
 The existing source reader's daily limit does not apply to these admin jobs;
 provider calls may incur costs. For local cross-origin use, the API permits
