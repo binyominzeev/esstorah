@@ -2,11 +2,12 @@ import type { RowData } from "@/lib/types";
 import { safeVerseMarkdownToHtml } from "@/lib/safeMarkdown";
 import InlineEditor from "./InlineEditor";
 
-export default function BilingualTable({ rows, slug, isAdmin, edits, editing, onEdit, onClose, onSaved }: {
+export default function BilingualTable({ rows, slug, isAdmin, edits, aiVerses, editing, onEdit, onClose, onSaved }: {
   rows: RowData[];
   slug: string;
   isAdmin: boolean;
   edits: Record<string, string>;
+  aiVerses: Record<string, string>;
   editing?: string;
   onEdit: (item: string) => void;
   onClose: () => void;
@@ -18,7 +19,7 @@ export default function BilingualTable({ rows, slug, isAdmin, edits, editing, on
         {rows.map((row, index) => {
           let html = row.huHtml.replace(/<span class="verse-text vrs-ch(\d+)-vrs(\d+)">([\s\S]*?)<\/span>/g,
             (match, chapter: string, verse: string, content: string) => {
-              const markdown = edits[`${chapter}:${verse}`];
+              const markdown = aiVerses[`${chapter}:${verse}`] ?? edits[`${chapter}:${verse}`];
               if (markdown === undefined) return match;
               const closing = content.match(/<\/p>\s*$/)?.[0] ?? "";
               return `<span class="verse-text vrs-ch${chapter}-vrs${verse}"> ${safeVerseMarkdownToHtml(markdown)} ${closing}</span>`;
@@ -47,7 +48,8 @@ export default function BilingualTable({ rows, slug, isAdmin, edits, editing, on
               {segments && editing ? (
                 <>
                   <div dangerouslySetInnerHTML={{ __html: html.slice(0, segments.index) }} />
-                  <InlineEditor slug={slug} kind="verse" item={editing} onClose={onClose} onSaved={onSaved} />
+                  <InlineEditor slug={slug} kind={aiVerses[editing] !== undefined ? "ai-verse" : "verse"}
+                    item={editing} onClose={onClose} onSaved={onSaved} />
                   <div dangerouslySetInnerHTML={{ __html: html.slice(segments.index + segments[0].length) }} />
                 </>
               ) : <div dangerouslySetInnerHTML={{ __html: html }} />}

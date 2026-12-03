@@ -55,7 +55,7 @@ export default function ParashaView({
   commentaries: CommentaryEntry[];
   nav: NavBook[];
 }) {
-  const { isAdmin } = useAuth();
+  const { isAdmin, request } = useAuth();
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeInfo, setActiveInfo] = useState<ActiveInfo | undefined>();
   const [currentChapter, setCurrentChapter] = useState<number | null>(null);
@@ -68,6 +68,11 @@ export default function ParashaView({
   const [editError, setEditError] = useState("");
   const [edits, setEdits] = useState<LiveEdits>({ verses: {}, commentaries: {} });
   const [editingVerse, setEditingVerse] = useState<string>();
+  const [publicTranslation, setPublicTranslation] = useState<{ mode: "ai" | "traditional"; verses: Record<string, string> }>({ mode: "traditional", verses: {} });
+  const [translationError, setTranslationError] = useState("");
+  const [previewError, setPreviewError] = useState("");
+  const [previewAi, setPreviewAi] = useState(false);
+  const [previewVerses, setPreviewVerses] = useState<Record<string, string>>({});
   const [adjacentWeeks, setAdjacentWeeks] = useState<{ slug: string; previous: WeeklyDestination; next: WeeklyDestination } | null>(null);
   const [weeklyNavigationError, setWeeklyNavigationError] = useState(false);
 
@@ -93,7 +98,8 @@ export default function ParashaView({
   );
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const searchContentVersion = useMemo(() => [rows, edits.verses, isAdmin, editingVerse], [rows, edits.verses, isAdmin, editingVerse]);
+  const aiVerses = isAdmin && previewAi ? previewVerses : publicTranslation.verses;
+  const searchContentVersion = useMemo(() => [rows, edits.verses, aiVerses, isAdmin, editingVerse], [rows, edits.verses, aiVerses, isAdmin, editingVerse]);
   const commentaryScrollRef = useRef<{ href: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   useEffect(() => {
@@ -116,6 +122,54 @@ export default function ParashaView({
     window.addEventListener("commentaries-uploaded", load);
     return () => { active = false; window.removeEventListener("commentaries-uploaded", load); };
   }, [slug]);
+
+  useEffect(() => {
+    let active = true;
+    let generation = 0;
+    async function load() {
+      const current = ++generation;
+      try {
+        const api = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
+        const response = await fetch(`${api}/torah-translations/${encodeURIComponent(slug)}`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data: { mode: "ai" | "traditional"; verses: Record<string, string> } = await response.json();
+        if (active && current === generation) { setPublicTranslation(data); setTranslationError(""); }
+      } catch {
+        if (active && current === generation) {
+          setPublicTranslation({ mode: "traditional", verses: {} });
+          setTranslationError("A fordítási beállítás nem tölthető be; a hagyományos szöveg látható.");
+        }
+      }
+    }
+    void load();
+    window.addEventListener("content-edited", load);
+    return () => { active = false; window.removeEventListener("content-edited", load); };
+  }, [slug]);
+
+  useEffect(() => {
+    if (!isAdmin || !previewAi) { setPreviewVerses({}); setPreviewError(""); return; }
+    let active = true;
+    let generation = 0;
+    async function load() {
+      const current = ++generation;
+      try {
+        const response = await request(`/admin/torah-translations/${encodeURIComponent(slug)}`);
+        const data: { verses: { ref: string; translation: { markdown: string } | null }[] } = await response.json();
+        if (active && current === generation) {
+          setPreviewVerses(Object.fromEntries(data.verses.filter((v) => v.translation).map((v) => [v.ref, v.translation!.markdown])));
+          setPreviewError("");
+        }
+      } catch (error) {
+        if (active && current === generation) {
+          setPreviewVerses({});
+          setPreviewError(error instanceof Error ? error.message : "Az AI-előnézet nem tölthető be.");
+        }
+      }
+    }
+    void load();
+    window.addEventListener("content-edited", load);
+    return () => { active = false; window.removeEventListener("content-edited", load); };
+  }, [slug, isAdmin, previewAi, request]);
 
   useEffect(() => {
     let active = true;
@@ -163,7 +217,7 @@ export default function ParashaView({
       a.classList.toggle("has-ai", on);
       container.querySelectorAll(`.${cls}`).forEach((n) => n.classList.toggle("has-ai", on));
     });
-  }, [aiDone, rows, edits.verses, isAdmin, editingVerse]);
+  }, [aiDone, rows, edits.verses, aiVerses, isAdmin, editingVerse]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -174,7 +228,7 @@ export default function ParashaView({
       el.classList.toggle("has-commentary", hasCommentary);
       if (hasCommentary) el.title = "Ehhez a pászukhoz kommentár tartozik";
     });
-  }, [allCommentaries, rows, edits.verses, isAdmin, editingVerse]);
+  }, [allCommentaries, rows, edits.verses, aiVerses, isAdmin, editingVerse]);
 
   useEffect(() => {
     if (!activeInfo) return;
@@ -187,7 +241,7 @@ export default function ParashaView({
     anchor?.classList.add("active-verse");
     container.querySelector<HTMLElement>(`strong.vrs-ch${chapter}-vrs${verse}`)?.classList.add("active-verse");
     anchor?.closest("tr")?.classList.add("active-row");
-  }, [activeInfo, edits.verses, isAdmin, editingVerse]);
+  }, [activeInfo, edits.verses, aiVerses, isAdmin, editingVerse]);
 
   function goToChapter(chapter: number) {
     containerRef.current
@@ -414,7 +468,17 @@ export default function ParashaView({
       <div ref={contentRef} className="content reader-content" role="region" aria-label="Tóraszöveg" tabIndex={0}>
         {weeklyNavigationError && <p className="qmap-error" role="alert">A heti navigáció nem érhető el.</p>}
         {editError && <p className="qmap-error" role="alert">{editError}</p>}
-        <BilingualTable rows={rows} slug={slug} isAdmin={isAdmin} edits={edits.verses} editing={editingVerse}
+        {translationError && <p className="qmap-error" role="alert">{translationError}</p>}
+        {previewError && <p className="qmap-error" role="alert">{previewError}</p>}
+        {isAdmin && <button type="button" className="translation-preview-toggle" onClick={() => {
+          setEditingVerse(undefined);
+          setPreviewAi((value) => !value);
+        }}>{previewAi ? "Vissza a publikus fordításhoz" : "AI-fordítás előnézete"}</button>}
+        {(publicTranslation.mode === "ai" || (isAdmin && previewAi)) && (
+          <p className="translation-note">{isAdmin && previewAi ? "Adminisztrátori AI-előnézet" : "AI-fordítás"};
+            {" "}ahol nincs megfelelő fordítás, a hagyományos szöveg látható.</p>
+        )}
+        <BilingualTable rows={rows} slug={slug} isAdmin={isAdmin} edits={edits.verses} aiVerses={aiVerses} editing={editingVerse}
           onEdit={setEditingVerse} onClose={() => setEditingVerse(undefined)}
           onSaved={() => window.dispatchEvent(new Event("content-edited"))} />
       </div>

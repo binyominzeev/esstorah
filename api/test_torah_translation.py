@@ -1,0 +1,187 @@
+import asyncio
+import json
+import os
+import tempfile
+import time
+import unittest
+from contextlib import closing
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import commentary_upload
+import torah_translation as translation
+from auth_bookmarks import require_admin
+
+
+class TorahTranslationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.parasha = self.root / "1 Berésit" / "Vájécé"
+        self.parasha.mkdir(parents=True)
+        (self.parasha / "HU.md").write_text(
+            "# 29. fejezet\n**1.** **Régi** [[note|jegyzet]] **2.** Második\n"
+            "**4.** Negyedik\n", encoding="utf-8")
+        (self.parasha / "HE.md").write_text(
+            "---\ncss: value\n---\n# כט\n**{א}** א **{ב}** ב\n"
+            "**{ג}** ג **{ד}** ד\n", encoding="utf-8")
+        self.key = str(self.parasha.relative_to(self.root))
+        for module in (translation, commentary_upload):
+            p = patch.object(module, "content_path", return_value=self.root)
+            p.start()
+            self.addCleanup(p.stop)
+        self.app = FastAPI()
+        self.app.include_router(translation.router, prefix="/api")
+        self.client = TestClient(self.app)
+        self.addCleanup(self.client.close)
+        env = patch.dict(os.environ, {"OIDC_ISSUER": "https://id.example", "OIDC_CLIENT_ID": "client"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.url = "/api/admin/torah-translations/Vajece"
+
+    def admin(self):
+        self.app.dependency_overrides[require_admin] = lambda: None
+
+    def source(self):
+        with closing(translation.database(self.root)) as db:
+            return translation.load_source(self.root, self.parasha, db)
+
+    def generate_direct(self, responses, mutate=None):
+        verses, _ = self.source()
+        targets = [v for v in verses if not v["issue"]]
+        with closing(translation.database(self.root)) as db, db:
+            existing = translation.translation_rows(db, self.key)
+            db.execute("INSERT OR REPLACE INTO torah_jobs VALUES (?, 'queued', 0, ?, '')", (self.key, len(targets)))
+        async def answer(*args, **kwargs):
+            if mutate:
+                mutate()
+            return responses
+        with patch.object(translation.llm, "complete", new=AsyncMock(side_effect=answer)):
+            asyncio.run(translation.run_job(self.root, self.parasha, self.key, verses, targets, existing, "test prompt"))
+
+    def result(self, verses):
+        return SimpleNamespace(text=json.dumps({"verses": verses}, ensure_ascii=False), truncated=False, error=None)
+
+    def valid_result(self):
+        return self.result([{"ref": "29:1", "markdown": "**Új** [[note|jegyzet]]"},
+                            {"ref": "29:2", "markdown": "Más fordítás"}])
+
+    def test_alignment_and_batch_validation(self):
+        verses, issues = self.source()
+        self.assertEqual([v["ref"] for v in verses], ["29:1", "29:2", "29:4"])
+        self.assertEqual([v["hebrew"] for v in verses[:2]], ["א", "ב"])
+        self.assertTrue(verses[2]["issue"])
+        self.assertEqual(issues[0]["hebrew"], [3, 4])
+        batch = verses[:2]
+        good = json.loads(self.valid_result().text)
+        self.assertEqual(len(translation.validate_result(good, batch)), 2)
+        for bad in (
+            {"verses": good["verses"][:1]},
+            {"verses": list(reversed(good["verses"]))},
+            {"verses": [{"ref": "29:1", "markdown": "**Új**"}, good["verses"][1]]},
+            {"verses": [{"ref": "29:1", "markdown": "**Új [[note|jegyzet]]"}, good["verses"][1]]},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                translation.validate_result(bad, batch)
+        warning = {"verses": [{"ref": "29:1", "markdown": "Új [[note|jegyzet]]"}, good["verses"][1]]}
+        self.assertTrue(translation.validate_result(warning, batch)[0][2])
+
+    def test_admin_only_publication_edit_conflict_and_stale_source(self):
+        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.admin()
+        self.generate_direct(self.valid_result())
+        detail = self.client.get(self.url).json()
+        verse = detail["verses"][0]
+        self.assertFalse(verse["translation"]["approved"])
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"], {})
+        self.assertEqual(self.client.put("/api/admin/torah-translations/mode", json={"mode": "ai"}).status_code, 200)
+        approval = {"revision": verse["revision"], "approved": True}
+        self.assertEqual(self.client.put(self.url + "/29:1/approval", json=approval).status_code, 200)
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"]["29:1"], "**Új** [[note|jegyzet]]")
+        self.assertEqual(self.client.put(self.url + "/29:1", json={"revision": verse["revision"], "markdown": "Elavult"}).status_code, 409)
+        current = self.client.get(self.url + "/29:1").json()
+        self.assertEqual(self.client.put(self.url + "/29:1", json={**current, "markdown": "**Javított** [[note|jegyzet]]"}).status_code, 200)
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"], {})
+        current = self.client.get(self.url + "/29:1").json()
+        self.assertEqual(self.client.put(self.url + "/29:1/approval", json={"revision": current["revision"], "approved": True}).status_code, 200)
+        with closing(translation.database(self.root)) as db, db:
+            db.execute("INSERT INTO edits VALUES (?,?,?,?)", (self.key, "verse", "29:1", json.dumps({"markdown": "Megváltozott"})))
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"], {})
+        self.assertTrue(self.client.get(self.url).json()["verses"][0]["stale"])
+        self.assertEqual(self.client.put(self.url + "/29:1/approval", json={"revision": self.client.get(self.url + "/29:1").json()["revision"], "approved": True}).status_code, 409)
+
+    def test_generation_failure_does_not_save_partial_response(self):
+        self.generate_direct(self.result([{"ref": "29:1", "markdown": "fél"}]))
+        self.admin()
+        detail = self.client.get(self.url).json()
+        self.assertEqual(detail["job"]["state"], "error")
+        self.assertTrue(detail["verses"][0]["failure"])
+        self.assertIsNone(detail["verses"][0]["translation"])
+        self.generate_direct(self.valid_result())
+        self.assertIsNone(self.client.get(self.url).json()["verses"][0]["failure"])
+
+    def test_concurrent_edit_not_overwritten(self):
+        self.generate_direct(self.valid_result())
+        def mutate():
+            with closing(translation.database(self.root)) as db, db:
+                db.execute("UPDATE torah_translations SET markdown='Kézi módosítás' WHERE parasha=? AND item='29:1'", (self.key,))
+        self.generate_direct(self.valid_result(), mutate)
+        self.admin()
+        detail = self.client.get(self.url).json()
+        self.assertEqual(detail["verses"][0]["translation"]["markdown"], "Kézi módosítás")
+        self.assertTrue(detail["verses"][0]["failure"])
+        self.assertEqual(detail["job"]["state"], "error")
+
+    def test_restart_marks_running_jobs_interrupted(self):
+        with closing(translation.database(self.root)) as db, db:
+            db.execute("INSERT INTO torah_jobs VALUES (?, 'running', 1, 2, '')", (self.key,))
+        translation.interrupt_jobs()
+        self.admin()
+        self.assertEqual(self.client.get(self.url).json()["job"]["state"], "interrupted")
+
+    def test_batch_boundaries_and_async_http_job(self):
+        examples = [{"ref": f"1:{i}", "hebrew": "א", "traditional": "régi", "row": i // 5, "order": i}
+                    for i in range(1, 44)]
+        groups = list(translation.batches(examples))
+        self.assertEqual(sum(map(len, groups)), 43)
+        self.assertTrue(all(1 <= len(group) <= 20 for group in groups))
+        groups_with_gap = list(translation.batches([examples[0], examples[2]]))
+        self.assertEqual([len(group) for group in groups_with_gap], [1, 1])
+        self.admin()
+        mock_model = AsyncMock(return_value=self.valid_result())
+        with patch.object(translation.llm, "complete", new=mock_model):
+            with TestClient(self.app) as client:
+                response = client.post(self.url + "/generate", json={"overwrite": False})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json(), {"queued": 2, "issues": 1})
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    detail = client.get(self.url).json()
+                    if detail["job"]["state"] not in ("queued", "running"):
+                        break
+                    time.sleep(0.02)
+                self.assertEqual(detail["job"]["state"], "done")
+                self.assertEqual(detail["job"]["done"], 2)
+                self.assertEqual(client.post(self.url + "/generate", json={}).status_code, 422)
+                self.assertEqual(client.post(self.url + "/generate", json={"refs": ["29:99"]}).status_code, 422)
+                mock_model.return_value = self.result([{"ref": "29:2", "markdown": "Külön új fordítás"}])
+                self.assertEqual(client.post(self.url + "/generate",
+                                             json={"overwrite": True, "refs": ["29:2"]}).status_code, 200)
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    detail = client.get(self.url).json()
+                    if detail["job"]["state"] not in ("queued", "running"):
+                        break
+                    time.sleep(0.02)
+                self.assertEqual(detail["job"]["state"], "done")
+                self.assertEqual(detail["verses"][0]["translation"]["markdown"], "**Új** [[note|jegyzet]]")
+                self.assertEqual(detail["verses"][1]["translation"]["markdown"], "Külön új fordítás")
+
+
+if __name__ == "__main__":
+    unittest.main()

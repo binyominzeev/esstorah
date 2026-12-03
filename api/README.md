@@ -132,3 +132,30 @@ or update these overrides; an override continues to take precedence if its
 source is later changed or a web commentary is re-uploaded. Edits are not
 synced back to the local vault. If the live API is unavailable, the page
 reports the error and displays its static build instead.
+
+### AI Torah translation
+
+The admin translation manager and public selection use the same persistent
+`CONTENT_PATH/.mytorah-edits.sqlite3` database as inline edits. Back up the
+database with the content directory, including hidden files. AI translations,
+approval state, errors and the global public selection are server-side only;
+they are not uploaded to the local vault. A static rebuild or FTP sync does
+not erase them.
+
+Generation uses `meforshim/llm.py` and its provider credentials. Optionally
+set `TORAH_TRANSLATION_MODEL` to a registered model (default `gpt-6-luna`).
+The prompt is [torah_translation_prompt.txt](torah_translation_prompt.txt);
+edit it on the server and keep its JSON contract. A job captures the prompt,
+model, sources and existing translations when started; saved results include
+the model, prompt hash and source fingerprint. Job processing is limited to
+one batch at a time per API process. Run a single API worker/process: job
+execution is in-process and startup marks unfinished jobs interrupted. After
+a restart, use the manager to retry missing verses; successfully saved batches
+remain intact. Errors and model truncation are shown in the manager.
+
+The manager endpoints require the existing verified `admins` group; the public
+endpoint returns only current approved translations when AI mode is selected.
+The model sees the Hebrew, traditional verse and immediate Hebrew context.
+The existing source reader's daily limit does not apply to these admin jobs;
+provider calls may incur costs. For local cross-origin use, the API permits
+`PUT` as well as `GET`, `POST` and `DELETE`.

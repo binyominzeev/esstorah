@@ -214,6 +214,15 @@ body.panels-collapsed #chapter-bar{ left:70px; right:20px; }
 .upload-editor-label{ display:block; margin-bottom:4px; }
 .upload-note textarea{ width:100%; min-height:180px; padding:10px; resize:vertical; border:1px solid var(--ink-line); border-radius:6px; background:var(--ink); color:var(--text-light); font:14px/1.5 var(--font-ui); }
 .upload-actions{ display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
+.translation-dialog select{ max-width:100%; padding:6px; border:1px solid var(--gold-dim); border-radius:6px; background:var(--ink); color:var(--text-light); font:inherit; }
+.translation-actions{ display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:16px; }
+.translation-verses{ display:grid; gap:8px; }
+.translation-verses details{ padding:10px; border:1px solid var(--ink-line); border-radius:8px; overflow-wrap:anywhere; }
+.translation-verses summary{ cursor:pointer; color:var(--gold-bright); }
+.translation-verses summary a{ text-decoration:underline; }
+.translation-job-error{ display:block; white-space:pre-wrap; color:#d98c8c; }
+.translation-preview-toggle{ margin:0 0 8px; padding:6px 10px; border:1px solid var(--gold-dim); border-radius:6px; background:var(--ink); color:var(--gold-bright); cursor:pointer; }
+.translation-note{ font:13px/1.5 var(--font-ui); color:var(--text-light-soft); }
 .inline-editor{ margin:8px 0; color:var(--text-light); font:14px/1.5 var(--font-ui); }
 .inline-editor textarea{ display:block; box-sizing:border-box; width:100%; max-height:80vh; max-height:80dvh; margin:0 0 8px; padding:8px; overflow-y:auto; resize:none; border:1px solid var(--gold-dim); border-radius:6px; background:var(--ink); color:var(--text-light); font:15px/1.6 var(--font-body); }
 .inline-editor textarea.inline-editor-title{ color:var(--gold-bright); font-size:18px; font-weight:700; }
@@ -321,6 +330,7 @@ body.panels-collapsed #chapter-bar{ left:70px; right:20px; }
     justify-content:center;
     transition:margin .25s ease;
 }
+.reader-content{ flex-direction:column; align-items:center; justify-content:flex-start; }
 
 @media (min-width:981px){
     .reader-content{

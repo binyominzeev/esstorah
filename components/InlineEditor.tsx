@@ -44,7 +44,7 @@ function AutoTextarea({ value, onChange, label, disabled, focus, singleLine, cla
 
 export default function InlineEditor({ slug, kind, item, focus = "body", onClose, onSaved }: {
   slug: string;
-  kind: "verse" | "commentary";
+  kind: "verse" | "ai-verse" | "commentary";
   item: string;
   focus?: "title" | "body";
   onClose: () => void;
@@ -54,7 +54,9 @@ export default function InlineEditor({ slug, kind, item, focus = "body", onClose
   const [value, setValue] = useState<Value>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
-  const path = `/admin/content/${encodeURIComponent(slug)}/${kind}/${encodeURIComponent(item)}`;
+  const path = kind === "ai-verse"
+    ? `/admin/torah-translations/${encodeURIComponent(slug)}/${encodeURIComponent(item)}`
+    : `/admin/content/${encodeURIComponent(slug)}/${kind}/${encodeURIComponent(item)}`;
 
   useEffect(() => {
     let active = true;
@@ -87,8 +89,8 @@ export default function InlineEditor({ slug, kind, item, focus = "body", onClose
     <div className={`inline-editor inline-editor-${kind}`} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
       {busy && <p role="status">Betöltés vagy mentés…</p>}
       {error && <p className="inline-editor-error" role="alert">{error}</p>}
-      {value && (kind === "verse" ? (
-        <AutoTextarea label={`Magyar fordítás (${item}) – Markdown, egy sor`} value={value.markdown ?? ""}
+      {value && (kind !== "commentary" ? (
+        <AutoTextarea label={`${kind === "ai-verse" ? "AI" : "Hagyományos"} fordítás (${item}) – Markdown, egy sor`} value={value.markdown ?? ""}
           disabled={busy} focus singleLine onChange={(markdown) => setValue({ ...value, markdown })} />
       ) : (
         <>
@@ -101,7 +103,7 @@ export default function InlineEditor({ slug, kind, item, focus = "body", onClose
       <div className="inline-editor-actions">
         {value && <button type="button" disabled={busy} onClick={() => void save()}>Mentés</button>}
         <button type="button" disabled={busy} onClick={onClose}>Mégse</button>
-        {value && <span>Markdown{kind === "verse" ? " · egy sor" : ""}</span>}
+        {value && <span>Markdown{kind !== "commentary" ? " · egy sor" : ""}</span>}
       </div>
     </div>
   );

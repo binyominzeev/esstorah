@@ -112,6 +112,46 @@ numbers and links retain their usual navigation behavior.
 The saved edits are visible immediately and survive builds and vault uploads,
 but are not written back to the local vault.
 
+## AI Torah translation
+
+Admins can open **Fordítások** in the sidebar to see progress by portion and
+verse, generate missing translations, inspect errors, and approve or revoke
+individual verses. The traditional text and its edits remain separate. Use
+**AI-fordítás előnézete** on a portion to view drafts and edit a generated
+verse in place. Saving an AI edit revokes its approval; review and approve it
+again in the dialog.
+
+The public setting defaults to **Hagyományos**. In AI mode, only approved
+translations whose Hebrew and traditional source are unchanged are displayed;
+other verses retain the traditional text. Both modes are available without a
+rebuild. If the live API is unavailable, the static traditional text is shown
+with an error. The original paragraph layout and verse markers remain in
+place. Bold emphasis and commentary links are requested in the translation;
+link preservation and Markdown syntax are checked automatically, but the
+meaning and placement of emphasis must be reviewed by an admin.
+
+The translator's editable prompt is [api/torah_translation_prompt.txt](api/torah_translation_prompt.txt).
+Edit that file directly to tune style and instructions, preserving the JSON
+response contract. Each job reads the file at start; changes affect new jobs,
+not previously saved translations. The admin dialog shows the model and a
+prefix of the saved prompt hash. The default model is the same `gpt-6-luna`
+used by the question-map pipeline; set `TORAH_TRANSLATION_MODEL` in the API
+environment to another model registered in `meforshim/llm.py`.
+
+An entire portion can be queued at once, but is processed in smaller batches
+of up to 20 verses. Model calls use the configured provider and incur its
+normal costs. Failed batches of missing verses can be retried without
+overwriting existing translations. To regenerate existing translations,
+explicitly select the overwrite option: this also replaces manual edits and
+revokes approval. A single existing verse can also be regenerated separately
+after confirmation.
+Source rows with mismatched Hebrew and Hungarian verse markers are reported
+and skipped rather than guessed. Correct the source files and rebuild the
+static site before translating those rows. If either source or a traditional
+edit changes, existing AI translations are marked stale and are not published
+until regenerated and reviewed. See [api/README.md](api/README.md#ai-torah-translation)
+for storage, process and backup details.
+
 ## Build
 
 Inter, Lora, and Frank Ruhl Libre are bundled in `app/fonts/` from the

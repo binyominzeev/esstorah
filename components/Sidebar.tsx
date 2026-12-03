@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { NavBook } from "@/lib/types";
 import { useAuth } from "./AuthProvider";
 import CommentaryUpload from "./CommentaryUpload";
+import TorahTranslations from "./TorahTranslations";
 
 export default function Sidebar({ nav }: { nav: NavBook[] }) {
   const pathname = usePathname();
@@ -61,6 +62,7 @@ export default function Sidebar({ nav }: { nav: NavBook[] }) {
             </button>
             <Link href={currentParasha ? `/bookmarks?parasha=${encodeURIComponent(activeSlug)}` : "/bookmarks"} onClick={() => setOpen(false)}>Könyvjelzőim</Link>
             {isAdmin && <CommentaryUpload />}
+            {isAdmin && <TorahTranslations nav={nav} />}
           </div>
           {error && <p role="alert">{error}</p>}
         </div>

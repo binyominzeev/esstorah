@@ -40,7 +40,7 @@ if ALLOWED_ORIGINS:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in ALLOWED_ORIGINS.split(",") if origin.strip()],
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
@@ -60,6 +60,8 @@ def parse(ref: str) -> tuple[str, str]:
 
 from source_reader import SOURCE_LINK_SCRIPT, router as source_reader_router  # noqa: E402
 app.include_router(source_reader_router(OUT, parse))
+from torah_translation import interrupt_jobs, router as torah_translation_router  # noqa: E402
+app.include_router(torah_translation_router, prefix="/api")
 
 
 # Dark site theme (see app/globals.css), injected into the map page when it is served.
@@ -179,6 +181,10 @@ def status(dot: str) -> dict:
 async def _startup() -> None:
     global sem
     sem = asyncio.Semaphore(MAX_PARALLEL)
+    try:
+        interrupt_jobs()
+    except (OSError, ValueError):
+        traceback.print_exc()
 
 
 @app.get("/api/maps")
