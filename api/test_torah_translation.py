@@ -270,6 +270,21 @@ class TorahTranslationTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"]["29:2"], "Júdának szólt")
         self.assertEqual(self.client.get("/api/admin/torah-names").json()["rules"], [])
 
+    def test_published_translation_uses_same_name_changes_and_inline_edits(self):
+        self.admin()
+        self.name_fixture()
+        self.discover_names()
+        self.assertEqual(self.client.post("/api/admin/torah-names/preview/test/apply", json={"ids": [0]}).status_code, 200)
+        public_url = "/api/torah-translations/Vajece"
+        self.assertEqual(self.client.get(public_url).json(), {"mode": "traditional", "verses": {}})
+        self.assertEqual(self.client.put(self.url + "/mode", json={"mode": "ai"}).status_code, 200)
+        self.assertEqual(self.client.get(public_url).json()["verses"]["29:1"], "**Jehuda** és [[Júda|Júda]]")
+        current = self.client.get(self.url + "/29:1").json()
+        self.assertEqual(self.client.put(self.url + "/29:1", json={**current, "markdown": "**Jehuda** javítva"}).status_code, 200)
+        self.assertEqual(self.client.get(public_url).json()["verses"]["29:1"], "**Jehuda** javítva")
+        self.assertEqual(self.client.put(self.url + "/mode", json={"mode": "traditional"}).status_code, 200)
+        self.assertEqual(self.client.get(public_url).json(), {"mode": "traditional", "verses": {}})
+
     def test_name_changes_reject_stale_preview_and_unsafe_undo(self):
         self.admin()
         self.name_fixture()

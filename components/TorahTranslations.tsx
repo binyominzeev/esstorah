@@ -158,7 +158,7 @@ export default function TorahTranslations({ nav }: { nav: NavBook[] }) {
                       héber {issue.hebrew.join(", ") || "–"}; magyar {issue.hungarian.join(", ") || "–"}</p>)}
                   </details>
                 )}
-                <p>A teljes szöveg előnézetéhez nyisd meg a hetiszakaszt, és válaszd az AI-előnézetet. Ott a pászukra kattintva szerkeszthetsz.</p>
+                <p>A hetiszakasz oldalán mindig a publikus fordítás látható; a pászukra kattintva azt szerkesztheted.</p>
                 <div className="translation-verses">
                   {detail.verses.map((verse) => (
                     <details key={verse.ref}>

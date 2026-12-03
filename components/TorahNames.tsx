@@ -206,7 +206,7 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
               const response = await post(`/admin/torah-names/preview/${jobId}/apply`, { ids });
               const result: { count: number } = await response.json();
               setJob((previous) => previous ? { ...previous, state: "applied", applied_ids: ids, undone: false } : previous);
-              setNotice(`A névszabályt és ${result.count} AI-vers módosítását elmentetted. A hagyományos szöveg nem változott; a módosítások az AI-fordítás előnézetében láthatók.`);
+              setNotice(`A névszabályt és ${result.count} AI-vers módosítását elmentetted. Ahol az AI-fordítás publikus, ott a módosítás azonnal látható; a hagyományos szöveg nem változott.`);
             })}>Szabály mentése és {checked.size} módosítás alkalmazása</button>
             {checked.size === 0 && <p role="alert">Nincs bejelölt csere: csak a szabály mentődik, meglévő vers nem változik.</p>}
           </div>}

@@ -56,7 +56,7 @@ export default function ParashaView({
   commentaries: CommentaryEntry[];
   nav: NavBook[];
 }) {
-  const { isAdmin, request } = useAuth();
+  const { isAdmin } = useAuth();
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeInfo, setActiveInfo] = useState<ActiveInfo | undefined>();
   const [currentChapter, setCurrentChapter] = useState<number | null>(null);
@@ -71,9 +71,6 @@ export default function ParashaView({
   const [editingVerse, setEditingVerse] = useState<string>();
   const [publicTranslation, setPublicTranslation] = useState<{ mode: "ai" | "traditional"; verses: Record<string, string> }>({ mode: "traditional", verses: {} });
   const [translationError, setTranslationError] = useState("");
-  const [previewError, setPreviewError] = useState("");
-  const [previewAi, setPreviewAi] = useState(false);
-  const [previewVerses, setPreviewVerses] = useState<Record<string, string>>({});
   const [adjacentWeeks, setAdjacentWeeks] = useState<{ slug: string; previous: WeeklyDestination; next: WeeklyDestination } | null>(null);
   const [weeklyNavigationError, setWeeklyNavigationError] = useState(false);
 
@@ -99,7 +96,7 @@ export default function ParashaView({
   );
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const aiVerses = isAdmin && previewAi ? previewVerses : publicTranslation.verses;
+  const aiVerses = publicTranslation.verses;
   const searchContentVersion = useMemo(() => [rows, edits.verses, aiVerses, isAdmin, editingVerse], [rows, edits.verses, aiVerses, isAdmin, editingVerse]);
   const commentaryScrollRef = useRef<{ href: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
@@ -146,31 +143,6 @@ export default function ParashaView({
     window.addEventListener("content-edited", load);
     return () => { active = false; window.removeEventListener("content-edited", load); };
   }, [slug]);
-
-  useEffect(() => {
-    if (!isAdmin || !previewAi) { setPreviewVerses({}); setPreviewError(""); return; }
-    let active = true;
-    let generation = 0;
-    async function load() {
-      const current = ++generation;
-      try {
-        const response = await request(`/admin/torah-translations/${encodeURIComponent(slug)}`);
-        const data: { verses: { ref: string; translation: { markdown: string } | null }[] } = await response.json();
-        if (active && current === generation) {
-          setPreviewVerses(Object.fromEntries(data.verses.filter((v) => v.translation).map((v) => [v.ref, v.translation!.markdown])));
-          setPreviewError("");
-        }
-      } catch (error) {
-        if (active && current === generation) {
-          setPreviewVerses({});
-          setPreviewError(error instanceof Error ? error.message : "Az AI-előnézet nem tölthető be.");
-        }
-      }
-    }
-    void load();
-    window.addEventListener("content-edited", load);
-    return () => { active = false; window.removeEventListener("content-edited", load); };
-  }, [slug, isAdmin, previewAi, request]);
 
   useEffect(() => {
     let active = true;
@@ -472,14 +444,9 @@ export default function ParashaView({
         {translationError && <p className="qmap-error" role="alert">
           {isAdmin ? translationError : "A szöveg frissítése nem sikerült."}
         </p>}
-        {previewError && <p className="qmap-error" role="alert">{previewError}</p>}
-        {isAdmin && <button type="button" className="translation-preview-toggle" onClick={() => {
-          setEditingVerse(undefined);
-          setPreviewAi((value) => !value);
-        }}>{previewAi ? "Vissza a publikus fordításhoz" : "AI-fordítás előnézete"}</button>}
         {isAdmin && <TorahNames slug={slug} contentRef={contentRef} />}
-        {isAdmin && (publicTranslation.mode !== "traditional" || previewAi) && (
-          <p className="translation-note">{previewAi ? "Adminisztrátori AI-előnézet" : "AI-fordítás"};
+        {isAdmin && publicTranslation.mode === "ai" && (
+          <p className="translation-note">Publikus AI-fordítás;
             {" "}ahol nincs megfelelő fordítás, a hagyományos szöveg látható.</p>
         )}
         <BilingualTable rows={rows} slug={slug} isAdmin={isAdmin} edits={edits.verses} aiVerses={aiVerses} editing={editingVerse}

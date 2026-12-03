@@ -116,8 +116,8 @@ but are not written back to the local vault.
 
 Admins can open **Fordítások** in the sidebar to see progress by portion and
 verse, generate missing translations and inspect errors. The traditional text
-and its edits remain separate. Use **AI-fordítás előnézete** on a portion to
-view and edit generated verses in place.
+and its edits remain separate. The reader always shows the published translation;
+admins can edit the visible verse in place.
 
 The public setting defaults to **Hagyományos** for every portion, including
 those previously covered by the old global setting. In **Fordítások**, select
@@ -150,8 +150,9 @@ An applied search can be reopened under **Korábbi keresések** to see which
 suggestions were applied or skipped. These are historical previews. Skipped
 suggestions can be reopened without another AI call if their sources, rule
 and translations remain unchanged; otherwise a new search is required. With no selected
-suggestions, only the rule is saved. To see the edited text when a portion
-still publishes the traditional translation, use **AI-fordítás előnézete**.
+suggestions, only the rule is saved. Changes to AI verses are visible in the
+reader when the portion publishes the AI translation; otherwise its traditional
+translation remains visible.
 A search continues after closing the dialog, but is interrupted by an
 API restart. Searches use the configured AI provider and incur costs. If a
 translation, source, publication setting or name rule changes meanwhile,
