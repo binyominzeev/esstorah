@@ -57,6 +57,8 @@ This runs in the browser, needs JavaScript, and does not require a calendar API 
 The arrows beside the chapter numbers navigate to the preceding or following regular
 weekly reading, skipping holiday readings. They open the first part of a double portion;
 unavailable destinations are disabled. The links preserve the selected reading's year.
+On mobile, the magnifying glass beside the menu searches the current portion's Hungarian
+and Hebrew verse text. Hebrew searches also match text with vowel and cantillation marks.
 
 ## Commentary import
 

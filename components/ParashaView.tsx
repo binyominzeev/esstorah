@@ -7,6 +7,7 @@ import { getAdjacentWeeks, type WeeklyDestination } from "@/lib/currentParasha";
 import { safeEditedCommentaryToHtml, safeMarkdownToHtml } from "@/lib/safeMarkdown";
 import BilingualTable from "./BilingualTable";
 import CommentaryPanel from "./CommentaryPanel";
+import ReaderSearch from "./ReaderSearch";
 import { useAuth } from "./AuthProvider";
 
 type LiveEdits = {
@@ -92,6 +93,7 @@ export default function ParashaView({
   );
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const searchContentVersion = useMemo(() => [rows, edits.verses, isAdmin, editingVerse], [rows, edits.verses, isAdmin, editingVerse]);
   const commentaryScrollRef = useRef<{ href: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   useEffect(() => {
@@ -391,6 +393,7 @@ export default function ParashaView({
       onMouseOver={(e) => setHover(e.target, true)}
       onMouseOut={(e) => setHover(e.target, false)}
     >
+      <ReaderSearch key={slug} contentRef={contentRef} contentVersion={searchContentVersion} />
       {(chapters.length > 1 || weeklyNavigation) && (
         <nav id="chapter-bar" aria-label="Fejezetek">
           {weeklyNavigation && weekLink(weeklyNavigation.previous, "previous")}
