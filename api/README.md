@@ -150,7 +150,11 @@ Name rules, search previews and undo history are stored in that same database.
 Only admins can start, inspect, apply or undo name searches. An AI-assisted
 search proposes changes only to existing AI verses and does not edit the
 traditional text or link markup. The administrator reviews each proposed
-verse; Hebrew matching is a candidate filter, not proof of identity.
+verse; a Hebrew match is not proof of identity.
+Name searches send all existing AI verses with unambiguous source alignment
+to the model, including verses without the Hebrew name; this can substantially
+increase provider cost and processing time. Such suggestions require explicit
+selection in the review dialog.
 Future translation requests include the rules and their example context in
 addition to the editable prompt. The model may miss or misidentify names and
 inflections, including in new translations. Name searches run in the API

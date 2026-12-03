@@ -1,3 +1,7 @@
+export function initiallySelectedNames(proposals: { id: number; hebrew_match?: boolean }[]): Set<number> {
+  return new Set(proposals.filter((proposal) => proposal.hebrew_match !== false).map((proposal) => proposal.id));
+}
+
 export function highlightNameChanges(text: string, other: string): { text: string; changed: boolean }[] {
   const tokens = (value: string) => value.match(/[\p{L}\p{M}]+(?:[-־][\p{L}\p{M}]+)*|[^\p{L}\p{M}]+/gu) ?? [];
   const parts = tokens(text);

@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { highlightNameChanges } from "@/lib/nameChanges";
+import { highlightNameChanges, initiallySelectedNames } from "@/lib/nameChanges";
 import { useAuth } from "./AuthProvider";
 
 type Selection = { text: string; ref: string };
-type Proposal = { id: number; parasha: string; ref: string; hebrew: string; markdown: string; after: string; published: boolean };
+type Proposal = { id: number; parasha: string; ref: string; hebrew: string; markdown: string; after: string; published: boolean; hebrew_match?: boolean };
 type Preview = {
   hebrew: string; canonical: string; proposals: Proposal[];
+  source_hebrew_match?: boolean;
   unresolved: { parasha: string; ref: string; hebrew: string; markdown: string; reason?: string }[];
   skipped: { parasha: string; line: number }[];
 };
@@ -74,7 +75,7 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
       try {
         const next = await loadJob(jobId);
         if (!active) return;
-        if (next.state === "done") setChecked(new Set(next.result?.proposals.map((p) => p.id) ?? []));
+        if (next.state === "done") setChecked(initiallySelectedNames(next.result?.proposals ?? []));
         setJob({ ...next, id: jobId });
         if (next.state === "running") timer = setTimeout(update, 3000);
         else await loadOverview();
@@ -133,7 +134,7 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
             });
           }}>Találatok keresése AI-val</button>
         </div>
-        <p>A keresés modellt használ, költsége lehet, és az ablak bezárása után is fut. A találatokat és a magyar ragozást ellenőrizd: az AI tévedhet, és egyforma héber alak más nevet is jelenthet.</p>
+        <p>A keresés az összes meglévő AI-verset modellhívásokkal vizsgálja, így költségesebb és hosszabb lehet; az ablak bezárása után is fut. Az AI tévedhet, ezért a találatokat és a ragozást ellenőrizd.</p>
         {overview && <>
           <details>
             <summary>Névszabályok ({overview.rules.length})</summary>
@@ -163,7 +164,8 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
           (job.undone ? "visszavonva" : "alkalmazva") : job.state} ({job.progress}/{job.total}) {job.error}</p>}
         {(job?.state === "done" || job?.state === "applied") && job.result && <>
           <p>Héber név: <strong>{job.result.hebrew}</strong>; kívánt alak: <strong>{job.result.canonical}</strong></p>
-          {job.state === "done" ? <p>A bejelölt AI-versek módosulnak a lenti gomb megnyomásakor; a hagyományos szöveg nem. A már publikált AI-szakaszok azonnal megváltoznak. A szabály a jövőbeli fordításokba is bekerül.</p> :
+          {job.result.source_hebrew_match === false && <p role="alert">A kijelölt vers héber szövegében ez a név nem szerepel; az AI következtette ki. Ellenőrizd a héber azonosítást a szabály mentése előtt.</p>}
+          {job.state === "done" ? <p>A bejelölt AI-versek módosulnak a lenti gomb megnyomásakor; a hagyományos szöveg nem. A héber név nélküli találatok alapból nincsenek bejelölve: ellenőrizd, ugyanarra a személyre utalnak-e. A már publikált AI-szakaszok azonnal megváltoznak. A szabály a jövőbeli fordításokba is bekerül.</p> :
             <p>A mentéskor {job.applied_ids.length} vers módosult{job.undone ? ", ezt azóta visszavontad" : ""}. Az itt látható szöveg a mentéskori előnézet, azóta szerkesztés történhetett.</p>}
           {job.state === "applied" && !job.undone && job.result.proposals.length > job.applied_ids.length &&
             <div className="translation-actions">
@@ -176,7 +178,7 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
             </div>}
           <div className="translation-verses">
             {job.result.proposals.map((proposal) => <details key={proposal.id}>
-              <summary>{proposal.parasha} · {proposal.ref} {proposal.published ? "– ÉLES" : ""}</summary>
+              <summary>{proposal.parasha} · {proposal.ref} {proposal.published ? "– ÉLES" : ""}{proposal.hebrew_match === false ? " – a héber név nem található" : ""}</summary>
               {job.state === "done" ? <label><input type="checkbox" checked={checked.has(proposal.id)} onChange={(event) => {
                 setChecked((previous) => {
                   const next = new Set(previous);

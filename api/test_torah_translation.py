@@ -371,7 +371,59 @@ class TorahTranslationTests(unittest.TestCase):
                                              [{"from": "Júda", "to": "Jehuda"}]),
                          "Jehuda [külső [név]](path/(Júda))")
         self.assertTrue(names.contains_hebrew("וִיהוּדָה", "יהודה"))
+        for hebrew in ("אֶל־יְהוּדָה", "בֵּית־יְהוּדָה", "וַיֹּאמֶר־יְהוּדָה",
+                       "אֶל־וִיהוּדָה", "אֶל־יְהוּדָה־אָחִיו"):
+            with self.subTest(hebrew=hebrew):
+                self.assertTrue(names.contains_hebrew(hebrew, "יהודה"))
         self.assertFalse(names.contains_hebrew("אברהם", "יהודה"))
+
+    def test_name_search_checks_hungarian_even_without_hebrew_name(self):
+        self.admin()
+        (self.parasha / "HU.md").write_text(
+            "# 29. fejezet\n**1.** Júda beszélt **2.** Második **3.** Harmadik **4.** Negyedik\n",
+            encoding="utf-8")
+        (self.parasha / "HE.md").write_text(
+            "# כט\n**{א}** יְהוּדָה **{ב}** אֶל־יְהוּדָה **{ג}** וַיֹּאמֶר **{ד}** אַבְרָהָם\n",
+            encoding="utf-8")
+        verses, _ = self.source()
+        texts = ["Júda beszélt", "Júdának szólt", "Júda válaszolt", "Ábrahám szólt"]
+        with closing(names.database(self.root)) as db, db:
+            for verse, text in zip(verses, texts):
+                db.execute("INSERT INTO torah_translations VALUES (?,?,?,?,?,?,?,?)",
+                           (self.key, verse["ref"], text, 0, "test", "hash",
+                            translation.source_fingerprint(verse), "[]"))
+            db.execute("INSERT INTO torah_name_jobs VALUES ('test', 'running', 0, 0, '', '')")
+
+        calls = []
+        async def answer(model, system, request, **kwargs):
+            payload = json.loads(request)
+            calls.append((system, payload))
+            if len(calls) == 1:
+                return SimpleNamespace(text=json.dumps({"hebrew": "יהודה"}), truncated=False, error=None)
+            return self.result([
+                {"id": 0, "changes": [{"from": "Júda", "to": "Jehuda"}]},
+                {"id": 1, "changes": [{"from": "Júdának", "to": "Jehudának"}]},
+                {"id": 2, "changes": [{"from": "Júda", "to": "Jehuda"}]},
+                {"id": 3, "changes": []},
+            ])
+        with patch.object(names.llm, "complete", new=AsyncMock(side_effect=answer)):
+            asyncio.run(names.find_name_job(self.root, "test", "Vajece", "29:3", "Júda", "Jehuda"))
+        result = self.client.get("/api/admin/torah-names/preview/test").json()["result"]
+        self.assertFalse(result["source_hebrew_match"])
+        self.assertEqual([v["ref"] for v in calls[0][1]["context"]], ["29:2", "29:4"])
+        self.assertEqual(len(calls[1][1]["verses"]), 4)
+        self.assertIn("even when the Hebrew verse does not contain", calls[1][0])
+        self.assertEqual([v["ref"] for v in calls[1][1]["verses"][2]["context"]], ["29:2", "29:4"])
+        self.assertEqual([(v["ref"], v["hebrew_match"], v["after"]) for v in result["proposals"]],
+                         [("29:1", True, "Jehuda beszélt"), ("29:2", True, "Jehudának szólt"),
+                          ("29:3", False, "Jehuda válaszolt")])
+        self.assertEqual(result["unresolved"], [])
+        self.assertEqual(self.client.post("/api/admin/torah-names/preview/test/apply", json={"ids": [1, 2]}).status_code, 200)
+        with closing(names.database(self.root)) as db:
+            rows = translation.translation_rows(db, self.key)
+        self.assertEqual(rows["29:2"]["markdown"], "Jehudának szólt")
+        self.assertEqual(rows["29:3"]["markdown"], "Jehuda válaszolt")
+        self.assertEqual(rows["29:4"]["markdown"], "Ábrahám szólt")
 
     def test_name_preview_detects_source_publication_and_job_changes(self):
         self.admin()

@@ -137,6 +137,11 @@ and open **Nevek egységesítése**. Enter only the desired Hungarian spelling.
 The model identifies the Hebrew name and proposes inflected replacements in
 existing AI translations; no list of old spellings is needed. Review the
 before/after verses and deselect incorrect suggestions before applying them.
+The search examines all existing AI verses, including those where the Hebrew
+name is absent but the Hungarian translation names the person. Such suggestions
+are flagged and left unchecked for manual review. Maqaf separates Hebrew words.
+If the selected name is absent from the Hebrew verse, the model infers its
+Hebrew identity and the dialog warns the administrator to verify it.
 The matching Hebrew spelling can refer to an unrelated person, place or word;
 the model and its Hungarian inflection can also be wrong. Unchanged candidates
 and source-alignment problems are listed separately. Names inside links are
@@ -154,7 +159,8 @@ suggestions, only the rule is saved. Changes to AI verses are visible in the
 reader when the portion publishes the AI translation; otherwise its traditional
 translation remains visible.
 A search continues after closing the dialog, but is interrupted by an
-API restart. Searches use the configured AI provider and incur costs. If a
+API restart. Searches use the configured AI provider on all existing AI
+verses and can take longer and incur higher costs as the corpus grows. If a
 translation, source, publication setting or name rule changes meanwhile,
 the affected operation may require a new preview; wait for running
 translation jobs to finish before applying or undoing.
