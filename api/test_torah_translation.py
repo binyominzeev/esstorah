@@ -377,6 +377,60 @@ class TorahTranslationTests(unittest.TestCase):
                 self.assertTrue(names.contains_hebrew(hebrew, "יהודה"))
         self.assertFalse(names.contains_hebrew("אברהם", "יהודה"))
 
+    def test_duplicate_name_changes_replace_every_occurrence_once(self):
+        text = ("Sok idő telt el, és meghalt Súá leánya, Júda felesége. "
+                "Júda megvigasztalódott, majd felment juhainak nyíróihoz.")
+        change = {"from": "Júda", "to": "Jehuda"}
+        self.assertEqual(names.replace_words(text, [change, change]),
+                         "Sok idő telt el, és meghalt Súá leánya, Jehuda felesége. "
+                         "Jehuda megvigasztalódott, majd felment juhainak nyíróihoz.")
+        with self.assertRaises(ValueError):
+            names.replace_words(text, [change, {"from": "Júda", "to": "Más"}])
+        self.assertEqual(names.replace_words("Júda és Jehuda",
+                         [{"from": "Júda", "to": "Jehuda"}, {"from": "Jehuda", "to": "Júda"}]),
+                         "Jehuda és Júda")
+
+    def test_retry_unresolved_applied_job_preserves_and_checks_current_verses(self):
+        self.assertEqual(self.client.post("/api/admin/torah-names/preview/test/retry-unresolved").status_code, 401)
+        self.admin()
+        self.name_fixture()
+        result = self.discover_names()
+        self.assertEqual(self.client.post("/api/admin/torah-names/preview/test/apply", json={"ids": [0, 1]}).status_code, 200)
+        candidate = result["unresolved"][0]
+        candidate["reason"] = "A cserélendő szó nem található: Júda"
+        with closing(names.database(self.root)) as db, db:
+            db.execute("UPDATE torah_name_jobs SET result=? WHERE id='test'", (json.dumps(result, ensure_ascii=False),))
+        async def answer(model, system, request, **kwargs):
+            payload = json.loads(request)
+            self.assertEqual(len(payload["verses"]), 1)
+            self.assertEqual(payload["verses"][0]["id"], candidate["id"])
+            return self.result([{"id": candidate["id"], "changes": [
+                {"from": "Júda", "to": "Jehuda"}, {"from": "Júda", "to": "Jehuda"}]}])
+        with patch.object(names.llm, "complete", new=AsyncMock(side_effect=answer)) as mock:
+            with TestClient(self.app) as client:
+                response = client.post("/api/admin/torah-names/preview/test/retry-unresolved")
+                self.assertEqual(response.status_code, 200, response.text)
+                job_id = response.json()["id"]
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    job = client.get(f"/api/admin/torah-names/preview/{job_id}").json()
+                    if job["state"] != "running":
+                        break
+                    time.sleep(0.02)
+                self.assertEqual(job["state"], "done")
+                self.assertEqual(job["result"]["proposals"][0]["after"], "Jehuda vidéke")
+                self.assertEqual(mock.await_count, 1)
+                with closing(names.database(self.root)) as db, db:
+                    db.execute("UPDATE torah_translations SET markdown='Kézi javítás' WHERE parasha=? AND item='29:3'", (self.key,))
+                self.assertEqual(client.post(f"/api/admin/torah-names/preview/{job_id}/apply",
+                                             json={"ids": [candidate["id"]]}).status_code, 409)
+                with closing(names.database(self.root)) as db, db:
+                    db.execute("UPDATE torah_translations SET markdown='Júda vidéke' WHERE parasha=? AND item='29:3'", (self.key,))
+                self.assertEqual(client.post(f"/api/admin/torah-names/preview/{job_id}/apply",
+                                             json={"ids": [candidate["id"]]}).status_code, 200)
+                self.assertEqual(client.get(self.url + "/29:3").json()["markdown"], "Jehuda vidéke")
+                self.assertEqual(client.post("/api/admin/torah-names/preview/test/retry-unresolved").status_code, 409)
+
     def test_name_search_checks_hungarian_even_without_hebrew_name(self):
         self.admin()
         (self.parasha / "HU.md").write_text(

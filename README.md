@@ -158,6 +158,10 @@ and translations remain unchanged; otherwise a new search is required. With no s
 suggestions, only the rule is saved. Changes to AI verses are visible in the
 reader when the portion publishes the AI translation; otherwise its traditional
 translation remains visible.
+For uncertain or failed candidates in an applied search, use **Bizonytalan
+találatok újraellenőrzése AI-val** to review only those verses again. This
+uses the provider and may incur costs; the resulting suggestions still require
+review and application.
 A search continues after closing the dialog, but is interrupted by an
 API restart. Searches use the configured AI provider on all existing AI
 verses and can take longer and incur higher costs as the corpus grows. If a

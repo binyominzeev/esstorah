@@ -193,6 +193,15 @@ export default function TorahNames({ slug, contentRef }: { slug: string; content
           </div>
           <details>
             <summary>Nem módosított vagy bizonytalan jelöltek ({job.result.unresolved.length})</summary>
+            {job.state === "applied" && !job.undone && job.result.unresolved.length > 0 && <>
+              <p>Csak ezeket a verseket ellenőrzi újra AI-val; a hívás költséggel járhat. A javaslatot alkalmazás előtt ellenőrizd.</p>
+              <button type="button" disabled={busy} onClick={() => void perform(async () => {
+                const response = await post(`/admin/torah-names/preview/${jobId}/retry-unresolved`);
+                const next: { id: string; count: number } = await response.json();
+                setJob(undefined); setJobId(next.id);
+                setNotice(`${next.count} bizonytalan vers újraellenőrzése elindult.`);
+              })}>Bizonytalan találatok újraellenőrzése AI-val</button>
+            </>}
             {job.result.unresolved.map((entry) => <details key={`${entry.parasha}:${entry.ref}`}>
               <summary>{entry.parasha} · {entry.ref} {entry.reason}</summary>
               <p>Héber: {entry.hebrew}</p><p>AI: {entry.markdown}</p>
