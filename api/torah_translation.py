@@ -43,7 +43,8 @@ def database(root):
         CREATE TABLE IF NOT EXISTS torah_failures (
             parasha TEXT NOT NULL, item TEXT NOT NULL, error TEXT NOT NULL,
             PRIMARY KEY (parasha, item));
-        CREATE TABLE IF NOT EXISTS torah_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS torah_publication (
+            parasha TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK (mode IN ('traditional', 'ai')));
     """)
     return db
 
@@ -120,6 +121,11 @@ def is_current(source, row):
     return not source["issue"] and source_fingerprint(source) == row["source_hash"]
 
 
+def publication_mode(db, key):
+    row = db.execute("SELECT mode FROM torah_publication WHERE parasha=?", (key,)).fetchone()
+    return row[0] if row else "traditional"
+
+
 def validate_markdown(text):
     if not isinstance(text, str) or not text.strip() or "\n" in text or "\r" in text or "\x00" in text:
         raise ValueError("A fordítás egyetlen nem üres sor lehet.")
@@ -189,7 +195,6 @@ def overview(_: None = Depends(require_admin)):
     try:
         root = content_path().resolve()
         with closing(database(root)) as db:
-            mode = db.execute("SELECT value FROM torah_settings WHERE key='mode'").fetchone()
             entries = []
             for book in sorted(root.iterdir()):
                 if not book.is_dir() or book.name.startswith("."):
@@ -204,6 +209,7 @@ def overview(_: None = Depends(require_admin)):
                         rows = translation_rows(db, key)
                         refs = {v["ref"] for v in verses}
                         entries.append({"book": book.name, "name": parasha.name, "slug": slug,
+                                        "mode": publication_mode(db, key),
                                         "total": len(verses), "translated": len(refs & rows.keys()),
                                         "available": sum(1 for v in verses if v["ref"] in rows
                                                          and is_current(v, rows[v["ref"]])),
@@ -213,20 +219,23 @@ def overview(_: None = Depends(require_admin)):
                     except (OSError, ValueError, sqlite3.Error):
                         log.exception("Could not inspect %s", key)
                         entries.append({"book": book.name, "name": parasha.name, "slug": slug,
+                                        "mode": publication_mode(db, key),
                                         "total": 0, "translated": 0, "available": 0, "approved": 0, "issues": 1,
                                         "error": "A forrás nem olvasható."})
-        return {"mode": mode[0] if mode else "traditional", "parashot": entries}
+        return {"parashot": entries}
     except (OSError, ValueError, sqlite3.Error) as exc:
         log.exception("Could not load translation overview")
         raise HTTPException(503, "A fordítások áttekintése nem tölthető be.") from exc
 
 
-@router.put("/admin/torah-translations/mode")
-def set_mode(setting: Setting, _: None = Depends(require_admin)):
-    if setting.mode not in ("traditional", "ai", "ai_all"):
+@router.put("/admin/torah-translations/{slug}/mode")
+def set_mode(slug: str, setting: Setting, _: None = Depends(require_admin)):
+    if setting.mode not in ("traditional", "ai"):
         raise HTTPException(422, "Ismeretlen fordítási mód.")
-    with closing(database(content_path().resolve())) as db, db:
-        db.execute("INSERT OR REPLACE INTO torah_settings VALUES ('mode', ?)", (setting.mode,))
+    root, parasha = parasha_for_slug(slug)
+    with closing(database(root)) as db, db:
+        db.execute("INSERT OR REPLACE INTO torah_publication (parasha, mode) VALUES (?, ?)",
+                   (str(parasha.relative_to(root)), setting.mode))
     return {"mode": setting.mode}
 
 
@@ -234,13 +243,12 @@ def set_mode(setting: Setting, _: None = Depends(require_admin)):
 def public_translation(slug: str):
     root, parasha = parasha_for_slug(slug)
     with closing(database(root)) as db:
-        mode = db.execute("SELECT value FROM torah_settings WHERE key='mode'").fetchone()
-        mode = mode[0] if mode else "traditional"
-        rows = translation_rows(db, str(parasha.relative_to(root))) if mode in ("ai", "ai_all") else {}
-        source, _ = load_source(root, parasha, db) if mode in ("ai", "ai_all") else ([], [])
+        key = str(parasha.relative_to(root))
+        mode = publication_mode(db, key)
+        rows = translation_rows(db, key) if mode == "ai" else {}
+        source, _ = load_source(root, parasha, db) if mode == "ai" else ([], [])
     return {"mode": mode, "verses": {v["ref"]: rows[v["ref"]]["markdown"] for v in source
-                                      if v["ref"] in rows and (mode == "ai_all" or rows[v["ref"]]["approved"])
-                                      and is_current(v, rows[v["ref"]])}}
+                                      if v["ref"] in rows and is_current(v, rows[v["ref"]])}}
 
 
 @router.get("/admin/torah-translations/{slug}")
@@ -249,10 +257,11 @@ def detail(slug: str, _: None = Depends(require_admin)):
     with closing(database(root)) as db:
         verses, issues = load_source(root, parasha, db)
         key = str(parasha.relative_to(root))
+        mode = publication_mode(db, key)
         rows = translation_rows(db, key)
         failures = dict(db.execute("SELECT item,error FROM torah_failures WHERE parasha=?", (key,)))
         job = db.execute("SELECT state,done,total,error FROM torah_jobs WHERE parasha=?", (key,)).fetchone()
-    return {"verses": [{**v, "translation": rows.get(v["ref"]),
+    return {"mode": mode, "verses": [{**v, "translation": rows.get(v["ref"]),
                         "stale": bool(v["ref"] in rows and not is_current(v, rows[v["ref"]])),
                         "failure": failures.get(v["ref"]),
                         "revision": make_revision(rows[v["ref"]]) if v["ref"] in rows else None}

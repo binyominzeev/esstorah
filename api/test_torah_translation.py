@@ -99,41 +99,48 @@ class TorahTranslationTests(unittest.TestCase):
         verse = detail["verses"][0]
         self.assertFalse(verse["translation"]["approved"])
         self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"], {})
-        self.assertEqual(self.client.put("/api/admin/torah-translations/mode", json={"mode": "ai"}).status_code, 200)
-        approval = {"revision": verse["revision"], "approved": True}
-        self.assertEqual(self.client.put(self.url + "/29:1/approval", json=approval).status_code, 200)
+        self.assertEqual(self.client.put(self.url + "/mode", json={"mode": "ai"}).status_code, 200)
         self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"]["29:1"], "**Új** [[note|jegyzet]]")
+        current = self.client.get(self.url + "/29:1").json()
+        self.assertEqual(self.client.put(self.url + "/29:1", json={**current, "markdown": "**Javított** [[note|jegyzet]]"}).status_code, 200)
         self.assertEqual(self.client.put(self.url + "/29:1", json={"revision": verse["revision"], "markdown": "Elavult"}).status_code, 409)
-        current = self.client.get(self.url + "/29:1").json()
-        self.assertEqual(self.client.put(self.url + "/29:1", json={**current, "markdown": "**Javított** [[note|jegyzet]]"}).status_code, 200)
-        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"], {})
-        current = self.client.get(self.url + "/29:1").json()
-        self.assertEqual(self.client.put(self.url + "/29:1/approval", json={"revision": current["revision"], "approved": True}).status_code, 200)
-        with closing(translation.database(self.root)) as db, db:
-            db.execute("INSERT INTO edits VALUES (?,?,?,?)", (self.key, "verse", "29:1", json.dumps({"markdown": "Megváltozott"})))
-        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"], {})
-        self.assertTrue(self.client.get(self.url).json()["verses"][0]["stale"])
-        self.assertEqual(self.client.put(self.url + "/29:1/approval", json={"revision": self.client.get(self.url + "/29:1").json()["revision"], "approved": True}).status_code, 409)
-
-    def test_global_switch_publishes_all_current_translations_without_approval(self):
-        self.assertEqual(self.client.put("/api/admin/torah-translations/mode", json={"mode": "ai_all"}).status_code, 401)
-        self.admin()
-        self.assertEqual(self.client.put("/api/admin/torah-translations/mode", json={"mode": "ai_all"}).status_code, 200)
-        self.generate_direct(self.valid_result())
-        public = self.client.get("/api/torah-translations/Vajece").json()
-        self.assertEqual(public["mode"], "ai_all")
-        self.assertEqual(public["verses"], {"29:1": "**Új** [[note|jegyzet]]", "29:2": "Más fordítás"})
-        summary = self.client.get("/api/admin/torah-translations").json()["parashot"][0]
-        self.assertEqual((summary["available"], summary["total"]), (2, 3))
-
-        current = self.client.get(self.url + "/29:1").json()
-        self.assertEqual(self.client.put(self.url + "/29:1", json={**current, "markdown": "**Javított** [[note|jegyzet]]"}).status_code, 200)
         self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"]["29:1"], "**Javított** [[note|jegyzet]]")
         with closing(translation.database(self.root)) as db, db:
             db.execute("INSERT INTO edits VALUES (?,?,?,?)", (self.key, "verse", "29:1", json.dumps({"markdown": "Megváltozott"})))
         self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"], {"29:2": "Más fordítás"})
-        self.assertEqual(self.client.put("/api/admin/torah-translations/mode", json={"mode": "traditional"}).status_code, 200)
-        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"], {})
+        self.assertTrue(self.client.get(self.url).json()["verses"][0]["stale"])
+        self.assertEqual(self.client.put(self.url + "/29:1/approval", json={"revision": self.client.get(self.url + "/29:1").json()["revision"], "approved": True}).status_code, 409)
+
+    def test_per_portion_publication_and_legacy_global_settings(self):
+        second = self.root / "1 Berésit" / "Noách"
+        second.mkdir()
+        for filename in ("HE.md", "HU.md"):
+            (second / filename).write_text((self.parasha / filename).read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(self.client.put(self.url + "/mode", json={"mode": "ai"}).status_code, 401)
+        self.admin()
+        self.generate_direct(self.valid_result())
+        with closing(translation.database(self.root)) as db, db:
+            db.execute("CREATE TABLE torah_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.execute("INSERT INTO torah_settings VALUES ('mode', 'ai_all')")
+            db.execute("INSERT INTO torah_translations SELECT ?,item,markdown,approved,model,prompt_hash,source_hash,warnings "
+                       "FROM torah_translations WHERE parasha=?", (str(second.relative_to(self.root)), self.key))
+        for slug in ("Vajece", "Noach"):
+            self.assertEqual(self.client.get(f"/api/torah-translations/{slug}").json(),
+                             {"mode": "traditional", "verses": {}})
+        self.assertEqual(self.client.put(self.url + "/mode", json={"mode": "ai_all"}).status_code, 422)
+        self.assertEqual(self.client.put("/api/admin/torah-translations/Unknown/mode", json={"mode": "ai"}).status_code, 404)
+        self.assertEqual(self.client.put(self.url + "/mode", json={"mode": "ai"}).status_code, 200)
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json(),
+                         {"mode": "ai", "verses": {"29:1": "**Új** [[note|jegyzet]]", "29:2": "Más fordítás"}})
+        self.assertEqual(self.client.get("/api/torah-translations/Noach").json(), {"mode": "traditional", "verses": {}})
+        summary = next(p for p in self.client.get("/api/admin/torah-translations").json()["parashot"] if p["slug"] == "vajece")
+        self.assertEqual((summary["available"], summary["total"]), (2, 3))
+        self.assertEqual(summary["mode"], "ai")
+        self.assertEqual(self.client.get(self.url).json()["mode"], "ai")
+        self.assertEqual(self.client.put("/api/admin/torah-translations/Noach/mode", json={"mode": "ai"}).status_code, 200)
+        self.assertEqual(self.client.put(self.url + "/mode", json={"mode": "traditional"}).status_code, 200)
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json(), {"mode": "traditional", "verses": {}})
+        self.assertEqual(self.client.get("/api/torah-translations/Noach").json()["mode"], "ai")
 
     def test_generation_failure_does_not_save_partial_response(self):
         self.generate_direct(self.result([{"ref": "29:1", "markdown": "fél"}]))
@@ -176,6 +183,7 @@ class TorahTranslationTests(unittest.TestCase):
         mock_model = AsyncMock(return_value=self.valid_result())
         with patch.object(translation.llm, "complete", new=mock_model):
             with TestClient(self.app) as client:
+                self.assertEqual(client.put(self.url + "/mode", json={"mode": "ai"}).status_code, 200)
                 response = client.post(self.url + "/generate", json={"overwrite": False})
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.json(), {"queued": 2, "issues": 1})
@@ -187,6 +195,7 @@ class TorahTranslationTests(unittest.TestCase):
                     time.sleep(0.02)
                 self.assertEqual(detail["job"]["state"], "done")
                 self.assertEqual(detail["job"]["done"], 2)
+                self.assertEqual(client.get("/api/torah-translations/Vajece").json()["verses"]["29:2"], "Más fordítás")
                 self.assertEqual(client.post(self.url + "/generate", json={}).status_code, 422)
                 self.assertEqual(client.post(self.url + "/generate", json={"refs": ["29:99"]}).status_code, 422)
                 mock_model.return_value = self.result([{"ref": "29:2", "markdown": "Külön új fordítás"}])

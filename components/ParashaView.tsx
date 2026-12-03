@@ -68,7 +68,7 @@ export default function ParashaView({
   const [editError, setEditError] = useState("");
   const [edits, setEdits] = useState<LiveEdits>({ verses: {}, commentaries: {} });
   const [editingVerse, setEditingVerse] = useState<string>();
-  const [publicTranslation, setPublicTranslation] = useState<{ mode: "ai" | "ai_all" | "traditional"; verses: Record<string, string> }>({ mode: "traditional", verses: {} });
+  const [publicTranslation, setPublicTranslation] = useState<{ mode: "ai" | "traditional"; verses: Record<string, string> }>({ mode: "traditional", verses: {} });
   const [translationError, setTranslationError] = useState("");
   const [previewError, setPreviewError] = useState("");
   const [previewAi, setPreviewAi] = useState(false);
@@ -132,7 +132,7 @@ export default function ParashaView({
         const api = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
         const response = await fetch(`${api}/torah-translations/${encodeURIComponent(slug)}`, { cache: "no-store" });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data: { mode: "ai" | "ai_all" | "traditional"; verses: Record<string, string> } = await response.json();
+        const data: { mode: "ai" | "traditional"; verses: Record<string, string> } = await response.json();
         if (active && current === generation) { setPublicTranslation(data); setTranslationError(""); }
       } catch {
         if (active && current === generation) {

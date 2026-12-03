@@ -6,13 +6,14 @@ import { useAuth } from "./AuthProvider";
 
 type Summary = {
   book: string; name: string; slug: string; total: number; translated: number;
-  available: number; issues: number; error?: string;
+  mode: "ai" | "traditional"; available: number; issues: number; error?: string;
 };
 type Verse = {
   ref: string; hebrew: string; traditional: string; issue: boolean; stale: boolean; failure: string | null;
   translation: { markdown: string; model: string; prompt_hash: string; warnings: string[] } | null;
 };
 type Detail = {
+  mode: "ai" | "traditional";
   verses: Verse[];
   issues: { line: number; chapter: number; hebrew: number[]; hungarian: number[] }[];
   job: { state: string; done: number; total: number; error: string } | null;
@@ -22,7 +23,7 @@ export default function TorahTranslations({ nav }: { nav: NavBook[] }) {
   const { request } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
   const [opened, setOpened] = useState(false);
-  const [overview, setOverview] = useState<{ mode: "ai" | "ai_all" | "traditional"; parashot: Summary[] }>();
+  const [overview, setOverview] = useState<{ parashot: Summary[] }>();
   const [slug, setSlug] = useState("");
   const [detail, setDetail] = useState<Detail>();
   const [error, setError] = useState("");
@@ -112,32 +113,13 @@ export default function TorahTranslations({ nav }: { nav: NavBook[] }) {
         {error && <p className="upload-error" role="alert">{error}</p>}
         {!overview ? <p role="status">Betöltés…</p> : (
           <>
-            <p>Publikus fordítás: <strong>{overview.mode === "traditional" ? "hagyományos" :
-              overview.mode === "ai" ? "AI – korábban jóváhagyott versek" : "AI"}</strong></p>
-            <div className="translation-actions">
-              {overview.mode !== "ai_all" && <button type="button" disabled={busy} onClick={() => {
-                void perform(async () => {
-                  await request("/admin/torah-translations/mode", {
-                    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "ai_all" }),
-                  });
-                });
-              }}>AI-fordítás közzététele</button>}
-              {overview.mode !== "traditional" && <button type="button" disabled={busy} onClick={() => {
-                void perform(async () => {
-                  await request("/admin/torah-translations/mode", {
-                    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "traditional" }),
-                  });
-                });
-              }}>Hagyományos fordítás közzététele</button>}
-            </div>
-            <p>A kapcsoló minden hetiszakaszra vonatkozik. AI-módban minden elkészült és aktuális fordítás éles; a hiányzó vagy elavult részek helyén a hagyományos szöveg látható. A később elkészülő vagy szerkesztett fordítások is élesek lesznek.</p>
             <label>
               Hetiszakasz{" "}
-              <select value={slug} onChange={(event) => { setSlug(event.target.value); setOverwrite(false); }}>
+              <select value={slug} disabled={busy} onChange={(event) => { setDetail(undefined); setSlug(event.target.value); setOverwrite(false); }}>
                 <option value="">Válassz hetiszakaszt</option>
                 {overview.parashot.map((p) => (
                   <option key={`${p.book}/${p.name}`} value={p.slug}>
-                    {p.book} · {p.name}: {p.available}/{p.total} használható, {p.translated} elkészült{p.issues ? `, ${p.issues} forráshiba` : ""}
+                    {p.book} · {p.name}: {p.mode === "ai" ? "AI" : "hagyományos"}; {p.available}/{p.total} használható, {p.translated} elkészült{p.issues ? `, ${p.issues} forráshiba` : ""}
                   </option>
                 ))}
               </select>
@@ -146,6 +128,16 @@ export default function TorahTranslations({ nav }: { nav: NavBook[] }) {
             {slug && !detail && <p role="status">Hetiszakasz betöltése…</p>}
             {detail && (
               <>
+                <p>Publikus fordítás ({selected?.name}): <strong>{detail.mode === "ai" ? "AI" : "hagyományos"}</strong></p>
+                <div className="translation-actions">
+                  <button type="button" disabled={busy} onClick={() => void perform(async () => {
+                    await request(`/admin/torah-translations/${encodeURIComponent(slug)}/mode`, {
+                      method: "PUT", headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ mode: detail.mode === "traditional" ? "ai" : "traditional" }),
+                    });
+                  })}>{detail.mode === "traditional" ? "AI-fordítás közzététele" : "Hagyományos fordítás közzététele"}</button>
+                </div>
+                <p>A beállítás csak erre a hetiszakaszra vonatkozik. AI-módban az elkészült és aktuális fordítások láthatók; a hiányzó vagy elavult részeken a hagyományos szöveg marad. A később elkészülő vagy szerkesztett fordítások is élesek lesznek.</p>
                 <div className="translation-actions">
                   <button type="button" disabled={busy || activeJob} onClick={() => void perform(async () => {
                     await request(`/admin/torah-translations/${encodeURIComponent(slug)}/generate`, {

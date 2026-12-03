@@ -119,15 +119,15 @@ verse, generate missing translations and inspect errors. The traditional text
 and its edits remain separate. Use **AI-fordítás előnézete** on a portion to
 view and edit generated verses in place.
 
-The public setting defaults to **Hagyományos**. The **AI-fordítás közzététele**
-button switches all portions to the AI translation wherever one exists and its
-Hebrew and traditional source are unchanged. Other verses retain the traditional
-text. New or edited translations become public in AI mode without individual
-approval; switch back using **Hagyományos fordítás közzététele**. Both modes are
-available without a rebuild. If an earlier installation was already in the
-old, approved-only AI mode, it remains there until an admin explicitly presses
-the new AI publication button. If the live API is unavailable, the static
-traditional text is shown with an error. The original paragraph layout and verse markers remain in
+The public setting defaults to **Hagyományos** for every portion, including
+those previously covered by the old global setting. In **Fordítások**, select
+a portion and use **AI-fordítás közzététele** to publish its current AI
+translations. Other portions are unaffected. Where an AI translation is missing
+or its Hebrew or traditional source has changed, the traditional text remains.
+In an AI-published portion, new or edited translations become public without
+individual approval; switch that portion back using **Hagyományos fordítás
+közzététele**. Both modes are available without a rebuild. If the live API is
+unavailable, the static traditional text is shown with an error. The original paragraph layout and verse markers remain in
 place. Bold emphasis and commentary links are requested in the translation;
 link preservation and Markdown syntax are checked automatically, but the
 meaning and placement of emphasis must be reviewed by an admin.
