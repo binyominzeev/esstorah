@@ -45,6 +45,9 @@ def database(root):
             PRIMARY KEY (parasha, item));
         CREATE TABLE IF NOT EXISTS torah_publication (
             parasha TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK (mode IN ('traditional', 'ai')));
+        CREATE TABLE IF NOT EXISTS torah_names (
+            hebrew TEXT PRIMARY KEY, canonical TEXT NOT NULL,
+            selected TEXT NOT NULL, context_hebrew TEXT NOT NULL, context_hungarian TEXT NOT NULL);
     """)
     return db
 
@@ -111,6 +114,12 @@ def translation_rows(db, key):
 
 def make_revision(row):
     return revision(row)
+
+
+def name_rules(db):
+    return [dict(zip(("hebrew", "canonical", "selected", "context_hebrew", "context_hungarian"), row))
+            for row in db.execute("SELECT hebrew,canonical,selected,context_hebrew,context_hungarian "
+                                  "FROM torah_names ORDER BY hebrew")]
 
 
 def source_fingerprint(source):
@@ -343,6 +352,10 @@ async def run_job(root, parasha, key, all_verses, targets, existing, prompt):
                     request = {"verses": [{"ref": v["ref"], "hebrew": v["hebrew"],
                                            "traditional": v["traditional"]} for v in batch],
                                "context": [{"ref": v["ref"], "hebrew": v["hebrew"]} for v in context]}
+                    with closing(database(root)) as db:
+                        names = name_rules(db)
+                    if names:
+                        request["name_rules"] = names
                     response = await llm.complete(llm.resolve(MODEL), prompt,
                                                   json.dumps(request, ensure_ascii=False), max_tokens=8000)
                     if response.error or response.truncated:
@@ -353,6 +366,8 @@ async def run_job(root, parasha, key, all_verses, targets, existing, prompt):
                         current_source, _ = load_source(root, parasha, db)
                         source_by_ref = {v["ref"]: v for v in current_source}
                         current = translation_rows(db, key)
+                        if name_rules(db) != names:
+                            raise ValueError("A névszabályok időközben megváltoztak; indítsd újra a fordítást.")
                         for source, text, warnings in translated:
                             ref = source["ref"]
                             if source_by_ref.get(ref) != source or current.get(ref) != existing.get(ref):

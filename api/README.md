@@ -142,6 +142,20 @@ errors and per-portion public selections are server-side only;
 they are not uploaded to the local vault. A static rebuild or FTP sync does
 not erase them.
 
+Name rules, search previews and undo history are stored in that same database.
+Only admins can start, inspect, apply or undo name searches. An AI-assisted
+search proposes changes only to existing AI verses and does not edit the
+traditional text or link markup. The administrator reviews each proposed
+verse; Hebrew matching is a candidate filter, not proof of identity.
+Future translation requests include the rules and their example context in
+addition to the editable prompt. The model may miss or misidentify names and
+inflections, including in new translations. Name searches run in the API
+process, use the same model/provider and may incur costs; startup marks
+unfinished searches interrupted. Applying or undoing is blocked while any
+translation job is queued or running. Preview snapshots and verse revisions
+prevent overwriting intervening edits; a changed source or publication status
+can require a new preview.
+
 Generation uses `meforshim/llm.py` and its provider credentials. Optionally
 set `TORAH_TRANSLATION_MODEL` to a registered model (default `gpt-6-luna`).
 The prompt is [torah_translation_prompt.txt](torah_translation_prompt.txt);

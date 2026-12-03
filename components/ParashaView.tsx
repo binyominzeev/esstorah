@@ -6,6 +6,7 @@ import type { CommentaryEntry, NavBook, RowData } from "@/lib/types";
 import { getAdjacentWeeks, type WeeklyDestination } from "@/lib/currentParasha";
 import { safeEditedCommentaryToHtml, safeMarkdownToHtml } from "@/lib/safeMarkdown";
 import BilingualTable from "./BilingualTable";
+import TorahNames from "./TorahNames";
 import CommentaryPanel from "./CommentaryPanel";
 import ReaderSearch from "./ReaderSearch";
 import { useAuth } from "./AuthProvider";
@@ -476,6 +477,7 @@ export default function ParashaView({
           setEditingVerse(undefined);
           setPreviewAi((value) => !value);
         }}>{previewAi ? "Vissza a publikus fordításhoz" : "AI-fordítás előnézete"}</button>}
+        {isAdmin && <TorahNames slug={slug} contentRef={contentRef} />}
         {isAdmin && (publicTranslation.mode !== "traditional" || previewAi) && (
           <p className="translation-note">{previewAi ? "Adminisztrátori AI-előnézet" : "AI-fordítás"};
             {" "}ahol nincs megfelelő fordítás, a hagyományos szöveg látható.</p>

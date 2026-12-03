@@ -132,6 +132,26 @@ place. Bold emphasis and commentary links are requested in the translation;
 link preservation and Markdown syntax are checked automatically, but the
 meaning and placement of emphasis must be reviewed by an admin.
 
+For consistent names, select a single Hungarian or Hebrew name within a verse
+and open **Nevek egységesítése**. Enter only the desired Hungarian spelling.
+The model identifies the Hebrew name and proposes inflected replacements in
+existing AI translations; no list of old spellings is needed. Review the
+before/after verses and deselect incorrect suggestions before applying them.
+The matching Hebrew spelling can refer to an unrelated person, place or word;
+the model and its Hungarian inflection can also be wrong. Unchanged candidates
+and source-alignment problems are listed separately. Names inside links are
+not changed automatically. Traditional translations are never changed.
+
+Applying saves the name rule for future AI translations and changes the
+selected existing AI verses immediately, including any already published
+portions. The dialog lists previous searches and provides conflict-checked
+undo of the selected changes and rule; later generated verses are not undone.
+A search continues after closing the dialog, but is interrupted by an
+API restart. Searches use the configured AI provider and incur costs. If a
+translation, source, publication setting or name rule changes meanwhile,
+the affected operation may require a new preview; wait for running
+translation jobs to finish before applying or undoing.
+
 The translator's editable prompt is [api/torah_translation_prompt.txt](api/torah_translation_prompt.txt).
 Edit that file directly to tune style and instructions, preserving the JSON
 response contract. Each job reads the file at start; changes affect new jobs,

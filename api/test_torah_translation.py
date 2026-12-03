@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import commentary_upload
+import torah_names as names
 import torah_translation as translation
 from auth_bookmarks import require_admin
 
@@ -31,12 +32,13 @@ class TorahTranslationTests(unittest.TestCase):
             "---\ncss: value\n---\n# כט\n**{א}** א **{ב}** ב\n"
             "**{ג}** ג **{ד}** ד\n", encoding="utf-8")
         self.key = str(self.parasha.relative_to(self.root))
-        for module in (translation, commentary_upload):
+        for module in (translation, commentary_upload, names):
             p = patch.object(module, "content_path", return_value=self.root)
             p.start()
             self.addCleanup(p.stop)
         self.app = FastAPI()
         self.app.include_router(translation.router, prefix="/api")
+        self.app.include_router(names.router, prefix="/api")
         self.client = TestClient(self.app)
         self.addCleanup(self.client.close)
         env = patch.dict(os.environ, {"OIDC_ISSUER": "https://id.example", "OIDC_CLIENT_ID": "client"})
@@ -210,6 +212,155 @@ class TorahTranslationTests(unittest.TestCase):
                 self.assertEqual(detail["job"]["state"], "done")
                 self.assertEqual(detail["verses"][0]["translation"]["markdown"], "**Új** [[note|jegyzet]]")
                 self.assertEqual(detail["verses"][1]["translation"]["markdown"], "Külön új fordítás")
+
+    def name_fixture(self):
+        (self.parasha / "HU.md").write_text(
+            "# 29. fejezet\n**1.** Júda beszélt **2.** Júdának szólt **3.** Júda vidéke\n",
+            encoding="utf-8")
+        (self.parasha / "HE.md").write_text(
+            "# כט\n**{א}** יְהוּדָה **{ב}** וִיהוּדָה **{ג}** יהודה\n", encoding="utf-8")
+        verses, _ = self.source()
+        texts = ["**Júda** és [[Júda|Júda]]", "Júdának szólt", "Júda vidéke"]
+        with closing(names.database(self.root)) as db, db:
+            for verse, text in zip(verses, texts):
+                db.execute("INSERT INTO torah_translations VALUES (?,?,?,?,?,?,?,?)",
+                           (self.key, verse["ref"], text, 0, "test", "hash",
+                            translation.source_fingerprint(verse), "[]"))
+            db.execute("INSERT INTO torah_name_jobs VALUES ('test', 'running', 0, 0, '', '')")
+
+    def discover_names(self):
+        answers = [
+            SimpleNamespace(text=json.dumps({"hebrew": "יהודה"}), truncated=False, error=None),
+            self.result([
+                {"id": 0, "changes": [{"from": "Júda", "to": "Jehuda"}]},
+                {"id": 1, "changes": [{"from": "Júdának", "to": "Jehudának"}]},
+                {"id": 2, "changes": []},
+            ]),
+        ]
+        with patch.object(names.llm, "complete", new=AsyncMock(side_effect=answers)):
+            asyncio.run(names.find_name_job(self.root, "test", "Vajece", "29:1", "Júda", "Jehuda"))
+        with closing(names.database(self.root)) as db:
+            state, result = db.execute("SELECT state,result FROM torah_name_jobs WHERE id='test'").fetchone()
+        self.assertEqual(state, "done")
+        return json.loads(result)
+
+    def test_name_discovery_apply_undo_and_publication(self):
+        self.assertEqual(self.client.get("/api/admin/torah-names").status_code, 401)
+        self.admin()
+        self.name_fixture()
+        self.client.put(self.url + "/mode", json={"mode": "ai"})
+        result = self.discover_names()
+        self.assertEqual(result["hebrew"], "יהודה")
+        self.assertEqual([p["after"] for p in result["proposals"]],
+                         ["**Jehuda** és [[Júda|Júda]]", "Jehudának szólt"])
+        self.assertTrue(all(p["published"] for p in result["proposals"]))
+        self.assertEqual([(v["parasha"], v["ref"]) for v in result["unresolved"]], [(self.key, "29:3")])
+        response = self.client.post("/api/admin/torah-names/preview/test/apply", json={"ids": [0, 1]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"]["29:2"], "Jehudának szólt")
+        rule = self.client.get("/api/admin/torah-names").json()["rules"][0]
+        self.assertEqual((rule["hebrew"], rule["canonical"], rule["selected"]), ("יהודה", "Jehuda", "Júda"))
+        self.assertEqual(self.client.post("/api/admin/torah-names/test/undo").status_code, 200)
+        self.assertEqual(self.client.get("/api/torah-translations/Vajece").json()["verses"]["29:2"], "Júdának szólt")
+        self.assertEqual(self.client.get("/api/admin/torah-names").json()["rules"], [])
+
+    def test_name_changes_reject_stale_preview_and_unsafe_undo(self):
+        self.admin()
+        self.name_fixture()
+        self.discover_names()
+        with closing(names.database(self.root)) as db, db:
+            db.execute("UPDATE torah_translations SET markdown='Új kézi szöveg' WHERE parasha=? AND item='29:2'", (self.key,))
+        self.assertEqual(self.client.post("/api/admin/torah-names/preview/test/apply", json={"ids": [0]}).status_code, 409)
+        with closing(names.database(self.root)) as db, db:
+            db.execute("UPDATE torah_translations SET markdown='Júdának szólt' WHERE parasha=? AND item='29:2'", (self.key,))
+        self.assertEqual(self.client.post("/api/admin/torah-names/preview/test/apply", json={"ids": [0]}).status_code, 200)
+        with closing(names.database(self.root)) as db, db:
+            db.execute("UPDATE torah_translations SET markdown='Kézi javítás' WHERE parasha=? AND item='29:1'", (self.key,))
+        self.assertEqual(self.client.post("/api/admin/torah-names/test/undo").status_code, 409)
+        with closing(names.database(self.root)) as db:
+            self.assertEqual(translation.translation_rows(db, self.key)["29:1"]["markdown"], "Kézi javítás")
+            self.assertEqual(translation.name_rules(db)[0]["canonical"], "Jehuda")
+
+    def test_name_rule_is_in_generation_and_concurrent_change_rejects_batch(self):
+        with closing(translation.database(self.root)) as db, db:
+            db.execute("INSERT INTO torah_names VALUES ('יהודה','Jehuda','Júda','יהודה','Júda')")
+        captured = []
+        def mutate():
+            with closing(translation.database(self.root)) as db, db:
+                db.execute("UPDATE torah_names SET canonical='Júda' WHERE hebrew='יהודה'")
+        verses, _ = self.source()
+        targets = [v for v in verses if not v["issue"]]
+        with closing(translation.database(self.root)) as db, db:
+            db.execute("INSERT INTO torah_jobs VALUES (?, 'queued', 0, ?, '')", (self.key, len(targets)))
+        async def answer(model, system, request, **kwargs):
+            captured.append(json.loads(request))
+            mutate()
+            return self.valid_result()
+        with patch.object(translation.llm, "complete", new=AsyncMock(side_effect=answer)):
+            asyncio.run(translation.run_job(self.root, self.parasha, self.key, verses, targets, {}, "prompt"))
+        self.assertEqual(captured[0]["name_rules"], [{"hebrew": "יהודה", "canonical": "Jehuda",
+                                                       "selected": "Júda", "context_hebrew": "יהודה",
+                                                       "context_hungarian": "Júda"}])
+        with closing(translation.database(self.root)) as db:
+            self.assertEqual(translation.translation_rows(db, self.key), {})
+            self.assertEqual(db.execute("SELECT state FROM torah_jobs WHERE parasha=?", (self.key,)).fetchone()[0], "error")
+
+    def test_name_replacement_protects_markup_and_word_boundaries(self):
+        self.assertEqual(names.replace_words("**Júda** [[Júda|Júda]] [Júda](Júda.md) Júdával",
+                                             [{"from": "Júda", "to": "Jehuda"}]),
+                         "**Jehuda** [[Júda|Júda]] [Júda](Júda.md) Júdával")
+        with self.assertRaises(ValueError):
+            names.replace_words("[Júda](Júda.md)", [{"from": "Júda", "to": "Jehuda"}])
+        self.assertEqual(names.replace_words("Júda [külső [név]](path/(Júda))",
+                                             [{"from": "Júda", "to": "Jehuda"}]),
+                         "Jehuda [külső [név]](path/(Júda))")
+        self.assertTrue(names.contains_hebrew("וִיהוּדָה", "יהודה"))
+        self.assertFalse(names.contains_hebrew("אברהם", "יהודה"))
+
+    def test_name_preview_detects_source_publication_and_job_changes(self):
+        self.admin()
+        self.name_fixture()
+        self.discover_names()
+        endpoint = "/api/admin/torah-names/preview/test/apply"
+        with closing(names.database(self.root)) as db, db:
+            db.execute("INSERT INTO torah_jobs VALUES (?, 'running', 0, 1, '')", (self.key,))
+        self.assertEqual(self.client.post(endpoint, json={"ids": [0]}).status_code, 409)
+        with closing(names.database(self.root)) as db, db:
+            db.execute("UPDATE torah_jobs SET state='done' WHERE parasha=?", (self.key,))
+        self.client.put(self.url + "/mode", json={"mode": "ai"})
+        self.assertEqual(self.client.post(endpoint, json={"ids": [0]}).status_code, 409)
+        self.client.put(self.url + "/mode", json={"mode": "traditional"})
+        original = (self.parasha / "HE.md").read_text(encoding="utf-8")
+        (self.parasha / "HE.md").write_text(original.replace("יְהוּדָה", "אברהם"), encoding="utf-8")
+        self.assertEqual(self.client.post(endpoint, json={"ids": [0]}).status_code, 409)
+        with closing(names.database(self.root)) as db:
+            self.assertEqual(translation.name_rules(db), [])
+            self.assertEqual(translation.translation_rows(db, self.key)["29:1"]["markdown"], "**Júda** és [[Júda|Júda]]")
+
+    def test_name_preview_http_job_persists(self):
+        self.name_fixture()
+        self.admin()
+        answers = [
+            SimpleNamespace(text=json.dumps({"hebrew": "יהודה"}), truncated=False, error=None),
+            self.result([{"id": 0, "changes": [{"from": "Júda", "to": "Jehuda"}]},
+                         {"id": 1, "changes": []}, {"id": 2, "changes": []}]),
+        ]
+        with patch.object(names.llm, "complete", new=AsyncMock(side_effect=answers)):
+            with TestClient(self.app) as client:
+                response = client.post("/api/admin/torah-names/preview",
+                                       json={"slug": "Vajece", "ref": "29:1",
+                                             "selected": "Júda", "canonical": "Jehuda"})
+                self.assertEqual(response.status_code, 200, response.text)
+                job_id = response.json()["id"]
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    job = client.get(f"/api/admin/torah-names/preview/{job_id}").json()
+                    if job["state"] != "running":
+                        break
+                    time.sleep(0.02)
+                self.assertEqual(job["state"], "done")
+                self.assertEqual(job["result"]["proposals"][0]["after"], "**Jehuda** és [[Júda|Júda]]")
+                self.assertIn(job_id, [entry["id"] for entry in client.get("/api/admin/torah-names").json()["jobs"]])
 
 
 if __name__ == "__main__":

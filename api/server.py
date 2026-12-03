@@ -62,6 +62,8 @@ from source_reader import SOURCE_LINK_SCRIPT, router as source_reader_router  # 
 app.include_router(source_reader_router(OUT, parse))
 from torah_translation import interrupt_jobs, router as torah_translation_router  # noqa: E402
 app.include_router(torah_translation_router, prefix="/api")
+from torah_names import interrupt_jobs as interrupt_name_jobs, router as torah_names_router  # noqa: E402
+app.include_router(torah_names_router, prefix="/api")
 
 
 # Dark site theme (see app/globals.css), injected into the map page when it is served.
@@ -183,6 +185,7 @@ async def _startup() -> None:
     sem = asyncio.Semaphore(MAX_PARALLEL)
     try:
         interrupt_jobs()
+        interrupt_name_jobs()
     except (OSError, ValueError):
         traceback.print_exc()
 
