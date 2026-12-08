@@ -15,7 +15,7 @@ export default function Sidebar({ nav }: { nav: NavBook[] }) {
   const [open, setOpen] = useState(false);
   const [openBooks, setOpenBooks] = useState<Set<string>>(new Set());
   const isFirstRender = useRef(true);
-  const { ready, authenticated, isAdmin, name, error, login, logout } = useAuth();
+  const { ready, authenticated, isAdmin, name, error, needsLogin, login, logout } = useAuth();
 
   useEffect(() => {
     if (isFirstRender.current) {
@@ -60,6 +60,7 @@ export default function Sidebar({ nav }: { nav: NavBook[] }) {
             <button type="button" disabled={!ready} onClick={() => authenticated ? logout() : void login()}>
               {authenticated ? "Kilépés" : "Belépés / regisztráció"}
             </button>
+            {authenticated && needsLogin && <button type="button" onClick={() => void login()}>Újra bejelentkezem</button>}
             <Link href={currentParasha ? `/bookmarks?parasha=${encodeURIComponent(activeSlug)}` : "/bookmarks"} onClick={() => setOpen(false)}>Könyvjelzőim</Link>
             {isAdmin && <CommentaryUpload />}
             {isAdmin && <TorahTranslations nav={nav} />}

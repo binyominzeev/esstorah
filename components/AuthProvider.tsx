@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { MissingRefreshTokenError, refreshStoredTokens, type Tokens } from "@/lib/authRefresh";
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 const ACCESS = "esstorah.accessToken";
@@ -26,6 +27,7 @@ type AuthContextValue = {
   isAdmin: boolean;
   name: string;
   error: string;
+  needsLogin: boolean;
   bookmarks: Bookmark[];
   login: () => Promise<void>;
   logout: () => void;
@@ -52,18 +54,17 @@ function base64url(bytes: Uint8Array) {
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-type Tokens = { access_token: string; refresh_token?: string; id_token?: string };
 let initialization: Promise<Tokens | null> | null = null;
-let refreshInFlight: Promise<Tokens> | null = null;
+let refreshInFlight: Promise<string> | null = null;
 
 class AuthError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly code?: string) {
     super(message);
   }
 }
 
 function isTerminalRefreshError(error: unknown): boolean {
-  return error instanceof AuthError && [400, 401, 403].includes(error.status);
+  return error instanceof MissingRefreshTokenError || (error instanceof AuthError && error.code === "invalid_grant");
 }
 
 async function postForm(path: string, values: Record<string, string>): Promise<Tokens> {
@@ -72,7 +73,14 @@ async function postForm(path: string, values: Record<string, string>): Promise<T
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(values),
   });
-  if (!response.ok) throw new AuthError(`A bejelentkezés nem sikerült (${response.status}).`, response.status);
+  if (!response.ok) {
+    const detail: { error?: unknown } = await response.json().catch(() => ({}));
+    const code = typeof detail.error === "string" ? detail.error : undefined;
+    if (path === "refresh" && code === "invalid_grant") {
+      throw new AuthError("A munkamenet nem frissíthető; jelentkezz be újra.", code);
+    }
+    throw new AuthError(`A bejelentkezés nem sikerült (${response.status}${code ? `: ${code}` : ""}).`, code);
+  }
   const tokens: Tokens = await response.json();
   if (!tokens.access_token) throw new Error("Az azonosító szolgáltatás nem küldött hozzáférési tokent.");
   return tokens;
@@ -124,6 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [tokenRevision, setTokenRevision] = useState(0);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const authPopup = useRef<{ window: Window; verifier: string } | null>(null);
   const loginPending = useRef(false);
@@ -144,6 +153,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsAdmin(false);
     setName("");
     setBookmarks([]);
+    setNeedsLogin(false);
   }, []);
 
   const applyTokens = useCallback((tokens: Tokens) => {
@@ -158,45 +168,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(ACCESS, access.current);
     setName(userName || "felhasználó");
     setAuthenticated(true);
+    setNeedsLogin(false);
     setTokenRevision((revision) => revision + 1);
     return claims.exp;
   }, []);
 
   const refreshTokens = useCallback(async () => {
-    if (!refresh.current) throw new AuthError("A munkamenet lejárt; jelentkezz be újra.", 400);
     const currentGeneration = generation.current;
-    const refreshToken = refresh.current;
-    const accessToken = access.current;
     if (!refreshInFlight) {
-      refreshInFlight = postForm("refresh", { refresh_token: refreshToken }).finally(() => { refreshInFlight = null; });
+      refreshInFlight = refreshStoredTokens({
+        storage: localStorage,
+        locks: navigator.locks,
+        accessKey: ACCESS,
+        refreshKey: REFRESH,
+        accessToken: access.current,
+        isCurrent: () => generation.current === currentGeneration,
+        isUsable: (token) => (decode(token).exp ?? 0) * 1000 > Date.now() + 60000,
+        exchange: (token) => postForm("refresh", { refresh_token: token }),
+        apply: (tokens) => {
+          refresh.current = localStorage.getItem(REFRESH) ?? "";
+          applyTokens(tokens);
+        },
+      }).finally(() => { refreshInFlight = null; });
     }
-    let tokens: Tokens;
-    try {
-      tokens = await refreshInFlight;
-    } catch (err) {
-      if (generation.current !== currentGeneration) throw new Error("A munkamenet megszűnt.");
-      const latestAccess = localStorage.getItem(ACCESS);
-      const latestRefresh = localStorage.getItem(REFRESH);
-      if (latestAccess && latestAccess !== accessToken) {
-        refresh.current = latestRefresh ?? "";
-        const latestExp = decode(latestAccess).exp;
-        if (latestExp && latestExp * 1000 > Date.now()) {
-          applyTokens({ access_token: latestAccess, refresh_token: refresh.current || undefined });
-          return latestAccess;
-        }
-      }
-      if (latestRefresh && latestRefresh !== refreshToken) {
-        refresh.current = latestRefresh;
-        const retriedTokens = await postForm("refresh", { refresh_token: latestRefresh });
-        if (generation.current !== currentGeneration) throw new Error("A munkamenet megszűnt.");
-        applyTokens(retriedTokens);
-        return retriedTokens.access_token;
-      }
-      throw err;
-    }
-    if (generation.current !== currentGeneration) throw new Error("A munkamenet megszűnt.");
-    applyTokens(tokens);
-    return tokens.access_token;
+    return refreshInFlight;
   }, [applyTokens]);
 
   const request = useCallback(async (path: string, options: RequestInit = {}) => {
@@ -207,17 +202,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       headers: { ...options.headers, Authorization: `Bearer ${token}` },
     });
     let response = await send(access.current);
-    if (response.status === 401 && refresh.current) {
+    if (response.status === 401 && path !== "/auth/me") {
       try {
         response = await send(await refreshTokens());
       } catch (err) {
-        if (isTerminalRefreshError(err)) logout();
+        if (isTerminalRefreshError(err)) setNeedsLogin(true);
         throw err;
       }
     }
     if (response.status === 401) {
-      logout();
-      throw new Error("A munkamenet lejárt; jelentkezz be újra.");
+      throw new Error("A kérés hitelesítése nem sikerült (401).");
     }
     if (generation.current !== requestGeneration) throw new Error("A munkamenet megszűnt.");
     if (!response.ok) {
@@ -225,7 +219,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(typeof detail?.detail === "string" ? detail.detail : `A kérés sikertelen (${response.status}).`);
     }
     return response;
-  }, [logout, refreshTokens]);
+  }, [refreshTokens]);
 
   useEffect(() => {
     if (!authenticated) return;
@@ -255,7 +249,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }).catch((err: Error) => {
       setError(err.message);
-      if (isTerminalRefreshError(err)) logout();
+      if (isTerminalRefreshError(err)) setNeedsLogin(true);
     }).finally(() => setReady(true));
   }, [applyTokens, loadBookmarks, logout, refreshTokens]);
 
@@ -286,6 +280,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             code, code_verifier: popup.verifier, redirect_uri: `${location.origin}/`,
           });
           if (generation.current !== currentGeneration) return;
+          generation.current++;
+          refresh.current = "";
+          if (!tokens.refresh_token) localStorage.removeItem(REFRESH);
+          setBookmarks([]);
+          setIsAdmin(false);
           applyTokens(tokens);
           await loadBookmarks();
         } catch (err) {
@@ -301,6 +300,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!authenticated) return;
+    function refreshed() {
+      setError("");
+      check();
+      void loadBookmarks().catch((err: Error) => setError(err.message));
+    }
     function check() {
       if (!access.current) return;
       const exp = decode(access.current).exp;
@@ -308,25 +312,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (timer.current) clearTimeout(timer.current);
       const delay = exp * 1000 - Date.now() - 60000;
       timer.current = setTimeout(() => {
-        refreshTokens().then(() => { setError(""); check(); }).catch(onRefreshFailure);
+        refreshTokens().then(refreshed).catch(onRefreshFailure);
       }, Math.max(5000, delay));
     }
     function onRefreshFailure(err: Error) {
       setError(err.message);
       if (isTerminalRefreshError(err)) {
-        logout();
-        return;
+        setNeedsLogin(true);
       }
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
-        refreshTokens().then(() => { setError(""); check(); }).catch(onRefreshFailure);
+        refreshTokens().then(refreshed).catch(onRefreshFailure);
       }, 30000);
     }
     function visible() {
       if (document.visibilityState !== "visible" || !access.current) return;
       const exp = decode(access.current).exp;
       if (exp && exp * 1000 - Date.now() < 60000) {
-        refreshTokens().then(() => { setError(""); check(); }).catch(onRefreshFailure);
+        refreshTokens().then(refreshed).catch(onRefreshFailure);
       } else check();
     }
     check();
@@ -335,7 +338,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (timer.current) clearTimeout(timer.current);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [authenticated, logout, refreshTokens, tokenRevision]);
+  }, [authenticated, loadBookmarks, refreshTokens, tokenRevision]);
 
   const login = useCallback(async () => {
     if (loginPending.current) return;
@@ -390,22 +393,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     function onStorage(event: StorageEvent) {
       if (event.key === REFRESH) {
-        refresh.current = event.newValue ?? "";
+        refresh.current = localStorage.getItem(REFRESH) ?? "";
         return;
       }
-      if (event.key !== ACCESS || event.newValue === access.current) return;
-      if (!event.newValue) logout();
+      if (event.key !== ACCESS) return;
+      const currentAccess = localStorage.getItem(ACCESS);
+      if (currentAccess === access.current) return;
+      if (!currentAccess) logout();
       else {
         try {
           const previousSubject = access.current ? decode(access.current).sub : undefined;
           refresh.current = localStorage.getItem(REFRESH) ?? "";
-          const claims = decode(event.newValue);
+          const claims = decode(currentAccess);
           if (previousSubject && claims.sub && previousSubject !== claims.sub) {
             generation.current++;
             setBookmarks([]);
             setIsAdmin(false);
           }
-          applyTokens({ access_token: event.newValue, refresh_token: refresh.current || undefined });
+          applyTokens({ access_token: currentAccess, refresh_token: refresh.current || undefined });
           void loadBookmarks().catch((err: Error) => setError(err.message));
         } catch (err) {
           setError(err instanceof Error ? err.message : "A munkamenet frissítése nem sikerült.");
@@ -434,7 +439,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [bookmarks, request]);
 
   return (
-    <AuthContext.Provider value={{ ready, authenticated, isAdmin, name, error, bookmarks, login, logout, toggleBookmark, request }}>
+    <AuthContext.Provider value={{ ready, authenticated, isAdmin, name, error, needsLogin, bookmarks, login, logout, toggleBookmark, request }}>
       {children}
     </AuthContext.Provider>
   );
