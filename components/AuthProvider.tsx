@@ -222,14 +222,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshTokens]);
 
   useEffect(() => {
-    if (!authenticated) return;
+    if (!ready || !authenticated || !access.current ||
+        (decode(access.current).exp ?? 0) * 1000 <= Date.now()) return;
     let active = true;
     request("/auth/me")
       .then((response) => response.json())
       .then((data: { isAdmin: boolean }) => { if (active) setIsAdmin(data.isAdmin === true); })
       .catch((err: Error) => { if (active) { setIsAdmin(false); setError(err.message); } });
     return () => { active = false; };
-  }, [authenticated, request, tokenRevision]);
+  }, [ready, authenticated, request, tokenRevision]);
 
   const loadBookmarks = useCallback(async () => {
     const currentGeneration = generation.current;
