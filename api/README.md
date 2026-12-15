@@ -83,6 +83,9 @@ directly, to isolate their scripts from the site's storage. Serve the site over
 HTTPS in production. Access tokens are refreshed automatically; refresh errors
 are shown and retried without clearing the stored session. When Pocket ID rejects
 the refresh token, the user can sign in again using the displayed button. Token
+rejection during the admin check also triggers one refresh and retry. If Pocket ID
+still rejects the token, the user is prompted to sign in again; admin access is
+not granted while the check fails. Token
 changes sync between open tabs without reloading the page, while an explicit
 sign-out is shared. Where the browser supports Web Locks, tabs serialize token
 refreshes to avoid reusing a rotated refresh token. The provider controls token

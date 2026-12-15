@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { MissingRefreshTokenError, refreshStoredTokens, type Tokens } from "@/lib/authRefresh";
+import { MissingRefreshTokenError, refreshStoredTokens, requestWithRefresh, type Tokens } from "@/lib/authRefresh";
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 const ACCESS = "esstorah.accessToken";
@@ -140,9 +140,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refresh = useRef("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const generation = useRef(0);
+  const adminRecovery = useRef({ attempted: false });
 
   const logout = useCallback(() => {
     generation.current++;
+    adminRecovery.current.attempted = false;
     access.current = "";
     refresh.current = "";
     if (timer.current) clearTimeout(timer.current);
@@ -201,19 +203,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ...options,
       headers: { ...options.headers, Authorization: `Bearer ${token}` },
     });
-    let response = await send(access.current);
-    if (response.status === 401 && path !== "/auth/me") {
-      try {
-        response = await send(await refreshTokens());
-      } catch (err) {
-        if (isTerminalRefreshError(err)) setNeedsLogin(true);
-        throw err;
-      }
-    }
-    if (response.status === 401) {
-      throw new Error("A kérés hitelesítése nem sikerült (401).");
+    let response: Response;
+    try {
+      response = await requestWithRefresh(send, access.current, refreshTokens,
+        path === "/auth/me" ? adminRecovery.current : undefined);
+    } catch (err) {
+      if (generation.current === requestGeneration && isTerminalRefreshError(err)) setNeedsLogin(true);
+      throw err;
     }
     if (generation.current !== requestGeneration) throw new Error("A munkamenet megszűnt.");
+    if (response.status === 401) {
+      if (path === "/auth/me") {
+        setNeedsLogin(true);
+        throw new Error("Az adminjog ellenőrzése nem sikerült. Jelentkezz be újra.");
+      }
+      throw new Error("A kérés hitelesítése nem sikerült (401).");
+    }
     if (!response.ok) {
       const detail = await response.json().catch(() => null);
       throw new Error(typeof detail?.detail === "string" ? detail.detail : `A kérés sikertelen (${response.status}).`);
@@ -282,6 +287,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           });
           if (generation.current !== currentGeneration) return;
           generation.current++;
+          adminRecovery.current.attempted = false;
           refresh.current = "";
           if (!tokens.refresh_token) localStorage.removeItem(REFRESH);
           setBookmarks([]);
@@ -408,6 +414,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const claims = decode(currentAccess);
           if (previousSubject && claims.sub && previousSubject !== claims.sub) {
             generation.current++;
+            adminRecovery.current.attempted = false;
             setBookmarks([]);
             setIsAdmin(false);
           }

@@ -6,6 +6,21 @@ export class MissingRefreshTokenError extends Error {
   }
 }
 
+export async function requestWithRefresh(
+  send: (token: string) => Promise<Response>,
+  token: string,
+  refresh: () => Promise<string>,
+  adminRecovery?: { attempted: boolean },
+): Promise<Response> {
+  let response = await send(token);
+  if (response.status === 401 && (!adminRecovery || !adminRecovery.attempted)) {
+    if (adminRecovery) adminRecovery.attempted = true;
+    response = await send(await refresh());
+  }
+  if (adminRecovery && response.ok) adminRecovery.attempted = false;
+  return response;
+}
+
 type RefreshOptions = {
   storage: Pick<Storage, "getItem">;
   locks?: Pick<LockManager, "request">;
