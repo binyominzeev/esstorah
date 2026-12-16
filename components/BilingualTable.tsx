@@ -26,7 +26,7 @@ export default function BilingualTable({ rows, slug, isAdmin, edits, aiVerses, e
             });
           if (isAdmin) {
             html = html.replace(/<span class="verse-text vrs-ch(\d+)-vrs(\d+)">/g,
-              '<button type="button" class="screen-reader-only" data-edit-trigger="$1:$2">$1:$2 fordítás szerkesztése</button><span class="verse-text vrs-ch$1-vrs$2 editable-verse" data-edit-verse="$1:$2" title="Kattints a fordítás szerkesztéséhez">');
+              '<button type="button" class="screen-reader-only" data-edit-trigger="$1:$2">$1:$2 fordítás szerkesztése</button><span class="verse-text vrs-ch$1-vrs$2 editable-verse" data-edit-verse="$1:$2">');
           }
           const segments = isAdmin && editing
             ? [...html.matchAll(/<span class="verse-text vrs-ch(\d+)-vrs(\d+) editable-verse"[^>]*>[\s\S]*?<\/span>/g)]
