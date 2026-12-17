@@ -1,12 +1,14 @@
 """Sefaria source reader and server-side Hungarian translation."""
 import asyncio
 import hashlib
+import html
 import json
 import logging
 import os
 import re
 import tempfile
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -65,11 +67,13 @@ h1{font-size:1.45rem;color:#e0bc63;overflow-wrap:anywhere}
 h2{font-size:1.05rem;color:#e0bc63;margin:0 0 12px}
 .headings,.pair{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .pair{border:1px solid #2b2f3c;border-radius:10px;padding:18px;margin-bottom:12px}
-.pair>*{min-width:0}
+.pair>*{min-width:0}.pair.english{display:block}
 .text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .he{font:1.35rem/1.9 Georgia,serif;direction:rtl;text-align:right}
+.footnote-content{color:#c5bda9;font-size:.9em}
 .note{color:#a6a693;font-size:.9rem}a,button{color:#e0bc63}
 button{background:transparent;border:1px solid #8a7038;border-radius:7px;padding:7px 12px;cursor:pointer}
+button.footnote-toggle{border:0;padding:0 2px;font:inherit;vertical-align:super;font-size:.75em}
 button:disabled{opacity:.45;cursor:default}
 .navigation{display:flex;gap:10px;margin:0 0 18px}
 [hidden]{display:none}
@@ -82,8 +86,8 @@ button:disabled{opacity:.45;cursor:default}
 <button id="prev" type="button" disabled>← Előző szakasz</button>
 <button id="next" type="button" disabled>Következő szakasz →</button>
 </nav>
-<div class="headings"><h2>Eredeti héber szöveg</h2><h2>Magyar fordítás</h2></div>
-<p class="note">AI által készített fordítás, tévedéseket tartalmazhat.</p>
+<div id="headings" class="headings"><h2>Eredeti héber szöveg</h2><h2>Magyar fordítás</h2></div>
+<p id="ai-note" class="note">AI által készített fordítás, tévedéseket tartalmazhat.</p>
 <div id="pairs"><div class="pair">
 <p id="he" class="text he" lang="he" aria-label="Eredeti héber szöveg" role="status">Forrás betöltése…</p>
 <p id="translation" class="text" aria-label="Magyar fordítás" role="status">Várakozás a forrásra…</p>
@@ -142,8 +146,42 @@ async function translate() {
   }
 }
 retry.onclick = translate;
+function showEnglish(source) {
+  document.getElementById('headings').hidden = true;
+  document.getElementById('ai-note').hidden = true;
+  const row = document.createElement('div'), original = document.createElement('div');
+  row.className = 'pair english';
+  original.className = 'text';
+  original.lang = 'en';
+  original.setAttribute('aria-label', 'Eredeti angol szöveg');
+  const template = document.createElement('template');
+  template.innerHTML = source;
+  template.content.querySelectorAll('sup.footnote-marker').forEach(marker => {
+    const note = marker.nextElementSibling;
+    if (!note || !note.matches('i.footnote')) return;
+    const button = document.createElement('button'), content = document.createElement('span');
+    button.type = 'button';
+    button.className = 'footnote-toggle';
+    button.textContent = marker.textContent;
+    button.setAttribute('aria-label', 'Lábjegyzet ' + marker.textContent);
+    button.setAttribute('aria-expanded', 'false');
+    content.className = 'footnote-content';
+    content.hidden = true;
+    content.append(' (', ...note.childNodes, ')');
+    button.onclick = () => {
+      content.hidden = !content.hidden;
+      button.setAttribute('aria-expanded', String(!content.hidden));
+    };
+    marker.replaceWith(button);
+    note.replaceWith(content);
+  });
+  original.append(template.content);
+  row.append(original);
+  pairs.replaceChildren(row);
+}
 request('text', 'GET').then(data => {
-  he.textContent = data.text;
+  if (data.language === 'en') showEnglish(data.text);
+  else he.textContent = data.text;
   sourceHash = data.hash;
   document.getElementById('title').textContent = data.ref;
   document.getElementById('sefaria').href = 'https://www.sefaria.org/' + encodeURIComponent(data.ref.replace(/ /g, '_'));
@@ -157,7 +195,7 @@ request('text', 'GET').then(data => {
       location.replace(url.href);
     };
   }
-  translate();
+  if (data.language !== 'en') translate();
 }).catch(error => {
   he.textContent = error.message || 'A forrás betöltése nem sikerült.';
   translation.textContent = 'A fordításhoz szükség van a forrásszövegre.';
@@ -183,8 +221,8 @@ def allowed_ref(out: Path, dot: str, ref: str) -> bool:
     return False
 
 
-async def sefaria_response(ref: str) -> dict:
-    url = f"{sefaria.API}/v3/texts/{quote(ref, safe='')}?version=hebrew"
+async def sefaria_response(ref: str, language: str = "hebrew") -> dict:
+    url = f"{sefaria.API}/v3/texts/{quote(ref, safe='')}?version={language}"
     try:
         async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
             response = await client.get(url, headers={"User-Agent": "esstorah/1.0"})
@@ -211,35 +249,97 @@ def hebrew_text(data: dict) -> str:
     return ""
 
 
+class EnglishHTML(HTMLParser):
+    """Keep source formatting and footnotes without exposing Sefaria HTML to scripts."""
+
+    tags = {"b", "strong", "i", "em", "sup", "sub", "br"}
+    blocked = {"script", "style", "iframe", "object", "svg", "math"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.block_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if self.block_depth:
+            if tag in self.blocked:
+                self.block_depth += 1
+            return
+        if tag in self.blocked:
+            self.block_depth = 1
+        elif tag in self.tags:
+            classes = dict(attrs).get("class", "") or ""
+            allowed_class = ("footnote-marker" if tag == "sup" and "footnote-marker" in classes.split()
+                             else "footnote" if tag == "i" and "footnote" in classes.split() else "")
+            self.parts.append(f'<{tag} class="{allowed_class}">' if allowed_class else f"<{tag}>")
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag != "br":
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        if self.block_depth:
+            if tag in self.blocked:
+                self.block_depth -= 1
+        elif tag in self.tags and tag != "br":
+            self.parts.append(f"</{tag}>")
+
+    def handle_data(self, data):
+        if not self.block_depth:
+            self.parts.append(html.escape(data))
+
+
+def english_text(data: dict) -> str:
+    for version in data.get("versions", []):
+        if isinstance(version, dict) and version.get("language") in (None, "en", "english"):
+            raw = clean.flatten(version.get("text"))
+            if clean.clean_text(raw).strip():
+                parser = EnglishHTML()
+                parser.feed(raw)
+                parser.close()
+                return "".join(parser.parts)
+    return ""
+
+
 async def fetch_text(ref: str) -> dict:
     data = await sefaria_response(ref)
     text = hebrew_text(data)
+    language = "he"
     if not text:
-        raise HTTPException(404, "Ehhez a hivatkozáshoz nem érhető el héber szöveg a Sefarián.")
+        data = await sefaria_response(ref, "english")
+        text = english_text(data)
+        language = "en"
+    if not text:
+        raise HTTPException(404, "Ehhez a hivatkozáshoz nem érhető el héber vagy angol szöveg a Sefarián.")
     previous, following = data.get("prev"), data.get("next")
     sections, ends = data.get("sections"), data.get("toSections")
     section_ref = data.get("sectionRef")
     if (isinstance(sections, list) and sections == ends and
             len(sections) == data.get("textDepth") and sections and
             str(sections[-1]).isdigit() and isinstance(section_ref, str)):
-        section = await sefaria_response(section_ref)
+        section = await sefaria_response(section_ref) if language == "he" else await sefaria_response(section_ref, "english")
         index = int(sections[-1])
         for version in section.get("versions", []):
-            if isinstance(version, dict) and version.get("language") in (None, "he", "hebrew"):
+            if isinstance(version, dict) and version.get("language") in (None, language, "hebrew" if language == "he" else "english"):
                 segments = version.get("text")
                 if isinstance(segments, list):
+                    extract = hebrew_text if language == "he" else english_text
                     for i in range(min(index - 2, len(segments) - 1), -1, -1):
-                        if hebrew_text({"versions": [{"text": segments[i]}]}):
+                        if extract({"versions": [{"text": segments[i]}]}):
                             previous = f"{section_ref}:{i + 1}"
                             break
                     for i in range(index, len(segments)):
-                        if hebrew_text({"versions": [{"text": segments[i]}]}):
+                        if extract({"versions": [{"text": segments[i]}]}):
                             following = f"{section_ref}:{i + 1}"
                             break
                     break
-    return {"ref": data.get("ref", ref), "text": text,
+    result = {"ref": data.get("ref", ref), "text": text,
             "prev": previous if isinstance(previous, str) else None,
             "next": following if isinstance(following, str) else None}
+    if language == "en":
+        result["language"] = language
+    return result
 
 
 def source_hash(source: str) -> str:
@@ -296,6 +396,7 @@ async def cached_source(out: Path, dot: str, ref: str) -> dict:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 if (isinstance(data, dict) and isinstance(data.get("ref"), str) and
                         isinstance(data.get("text"), str) and data["text"].strip() and
+                        data.get("language", "he") in ("he", "en") and
                         all(k in data and (data[k] is None or isinstance(data[k], str))
                             for k in ("prev", "next"))):
                     return data
@@ -357,6 +458,8 @@ def router(out: Path, parse) -> APIRouter:
             raise HTTPException(403, "Érvénytelen fordítási kérés.")
         dot = check(map_ref, ref)
         source_data, _ = await resolve(dot, ref, path)
+        if source_data.get("language", "he") != "he":
+            raise HTTPException(400, "Az angol forrásszöveghez nem készül AI-fordítás.")
         ref, source = source_data["ref"], source_data["text"]
         if source_hash(source) != x_source_hash:
             raise HTTPException(409, "A forrás megváltozott. Frissítsd az oldalt a fordításhoz.")

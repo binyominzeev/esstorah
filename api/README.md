@@ -21,7 +21,9 @@ unchanged map. A directly opened map uses the reader's back button instead.
 It retrieves the exact linked
 Hebrew/Aramaic source from Sefaria and translates it into Hungarian on the server
 using the existing LLM configuration in `meforshim/.env`. The translation is
-identified as AI-generated. Hebrew text and navigation data are cached under
+identified as AI-generated. If no Hebrew/Aramaic text is available, the reader
+shows the original English instead, without AI translation; Sefaria footnotes
+can be opened by clicking their markers. Source text and navigation data are cached under
 `MEFORSHIM_OUT` per map and reference; translations are cached by reference, source
 text, model and translation format. Long translations are divided into aligned
 Hebrew/Hungarian paragraph pairs; short texts remain a single pair. Older

@@ -130,6 +130,46 @@ class SourceReaderTests(unittest.TestCase):
             client.return_value.__aenter__.return_value.get = AsyncMock(return_value=response)
             self.assertEqual(self.client.get(self.url + "/text", params={"ref": self.ref}).status_code, 404)
 
+    def test_english_fallback_preserves_safe_footnotes_and_is_never_translated(self):
+        english = {
+            "ref": self.ref, "sectionRef": "Example 1:1",
+            "sections": [1, 1, 1], "toSections": [1, 1, 1], "textDepth": 3,
+            "versions": [{"language": "en", "text": (
+                'Original <b>text</b><sup class="footnote-marker" onclick="bad()">5</sup>'
+                '<i class="footnote"><i>Nested</i> note</i><script>alert(1)</script>'
+            )}],
+        }
+        section = {"versions": [{"language": "en", "text": ["Original", "", "Next"]}]}
+        with patch.object(source_reader, "sefaria_response", new=AsyncMock(side_effect=[
+                {"versions": []}, english, section,
+        ])) as fetch, patch.object(source_reader.llm, "complete", new=AsyncMock()) as complete:
+            response = self.client.get(self.url + "/text", params={"ref": self.ref})
+            data = response.json()
+            self.assertEqual(data["language"], "en")
+            self.assertEqual(data["text"], (
+                'Original <b>text</b><sup class="footnote-marker">5</sup>'
+                '<i class="footnote"><i>Nested</i> note</i>'
+            ))
+            self.assertEqual(data["next"], "Example 1:1:3")
+            self.assertEqual(fetch.await_args_list[1].args, (self.ref, "english"))
+            self.assertEqual(fetch.await_args_list[2].args, ("Example 1:1", "english"))
+            self.assertEqual(self.client.get(self.url + "/text", params={"ref": self.ref}).json(), data)
+            self.assertEqual(fetch.await_count, 3)
+            response = self.client.post(self.url + "/translation", params={"ref": self.ref},
+                                        headers=self.headers(data["text"]))
+            self.assertEqual(response.status_code, 400)
+            complete.assert_not_awaited()
+
+    def test_english_fallback_selects_english_and_sanitizes_unsafe_markup(self):
+        text = source_reader.english_text({"versions": [
+            {"language": "fr", "text": "Français"},
+            {"language": "en", "text": [
+                'First &amp; <img src=x onerror=bad()>',
+                '<svg><script>bad()</script></svg><i>second</i>',
+            ]},
+        ]})
+        self.assertEqual(text, 'First &amp; \n<i>second</i>')
+
     def test_changed_source_is_not_translated(self):
         with patch.object(source_reader, "fetch_text", new=AsyncMock(return_value=self.source("חדש"))), \
                 patch.object(source_reader.llm, "complete", new=AsyncMock()) as complete:
