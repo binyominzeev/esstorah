@@ -19,7 +19,7 @@ type Detail = {
   job: { state: string; done: number; total: number; error: string } | null;
 };
 
-export default function TorahTranslations({ nav }: { nav: NavBook[] }) {
+export default function TorahTranslations({ nav, activeSlug }: { nav: NavBook[]; activeSlug: string }) {
   const { request } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
   const [opened, setOpened] = useState(false);
@@ -30,10 +30,36 @@ export default function TorahTranslations({ nav }: { nav: NavBook[] }) {
   const [busy, setBusy] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
 
+  const activeParasha = nav.flatMap((book) =>
+    book.parashot.map((parasha) => ({ book: book.name, ...parasha })),
+  ).find((parasha) => parasha.slug === activeSlug);
+  const activeTranslationSlug = overview?.parashot.find((parasha) =>
+    parasha.book === activeParasha?.book && parasha.name === activeParasha.name,
+  )?.slug;
+  const parashaOrder = new Map<string, number>();
+  let order = 0;
+  for (const book of nav) {
+    for (const parasha of book.parashot) {
+      parashaOrder.set(`${book.name}/${parasha.name}`, order++);
+    }
+  }
+  const orderedParashot = overview ? [...overview.parashot].sort((a, b) =>
+    (parashaOrder.get(`${a.book}/${a.name}`) ?? Number.MAX_SAFE_INTEGER)
+    - (parashaOrder.get(`${b.book}/${b.name}`) ?? Number.MAX_SAFE_INTEGER),
+  ) : [];
+
   const loadOverview = useCallback(async () => {
     const response = await request("/admin/torah-translations");
-    setOverview(await response.json());
-  }, [request]);
+    const next = await response.json() as { parashot: Summary[] };
+    setOverview(next);
+    const currentNavParasha = nav.flatMap((book) =>
+      book.parashot.map((parasha) => ({ book: book.name, ...parasha })),
+    ).find((parasha) => parasha.slug === activeSlug);
+    const currentTranslationSlug = next.parashot.find((parasha) =>
+      parasha.book === currentNavParasha?.book && parasha.name === currentNavParasha.name,
+    )?.slug;
+    setSlug((current) => current || currentTranslationSlug || "");
+  }, [request, nav, activeSlug]);
   const loadDetail = useCallback(async (selected: string) => {
     const response = await request(`/admin/torah-translations/${encodeURIComponent(selected)}`);
     return await response.json() as Detail;
@@ -89,6 +115,8 @@ export default function TorahTranslations({ nav }: { nav: NavBook[] }) {
 
   function open() {
     setError("");
+    setDetail(undefined);
+    setSlug(activeTranslationSlug ?? "");
     setOpened(true);
     dialog.current?.showModal();
   }
@@ -117,7 +145,7 @@ export default function TorahTranslations({ nav }: { nav: NavBook[] }) {
               Hetiszakasz{" "}
               <select value={slug} disabled={busy} onChange={(event) => { setDetail(undefined); setSlug(event.target.value); setOverwrite(false); }}>
                 <option value="">Válassz hetiszakaszt</option>
-                {overview.parashot.map((p) => (
+                {orderedParashot.map((p) => (
                   <option key={`${p.book}/${p.name}`} value={p.slug}>
                     {p.book} · {p.name}: {p.mode === "ai" ? "AI" : "hagyományos"}; {p.available}/{p.total} használható, {p.translated} elkészült{p.issues ? `, ${p.issues} forráshiba` : ""}
                   </option>

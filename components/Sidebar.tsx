@@ -63,7 +63,7 @@ export default function Sidebar({ nav }: { nav: NavBook[] }) {
             {authenticated && needsLogin && <button type="button" onClick={() => void login()}>Újra bejelentkezem</button>}
             <Link href={currentParasha ? `/bookmarks?parasha=${encodeURIComponent(activeSlug)}` : "/bookmarks"} onClick={() => setOpen(false)}>Könyvjelzőim</Link>
             {isAdmin && <CommentaryUpload />}
-            {isAdmin && <TorahTranslations nav={nav} />}
+            {isAdmin && <TorahTranslations nav={nav} activeSlug={activeSlug} />}
           </div>
           {error && <p role="alert">{error}</p>}
         </div>
