@@ -320,9 +320,13 @@ class TorahTranslationTests(unittest.TestCase):
             return self.valid_result()
         with patch.object(translation.llm, "complete", new=AsyncMock(side_effect=answer)):
             asyncio.run(translation.run_job(self.root, self.parasha, self.key, verses, targets, {}, "prompt"))
+        self.assertNotIn("traditional", captured[0]["verses"][0])
+        self.assertEqual(captured[0]["verses"][0]["formatting"],
+                         {"links": ["[[note|jegyzet]]"], "emphasis_count": 1})
+        self.assertEqual(captured[0]["verses"][1]["formatting"], {"links": [], "emphasis_count": 0})
         self.assertEqual(captured[0]["name_rules"], [{"hebrew": "יהודה", "canonical": "Jehuda",
-                                                       "selected": "Júda", "context_hebrew": "יהודה",
-                                                       "context_hungarian": "Júda"}])
+                                                       "selected": "Júda", "context_hebrew": "יהודה"}])
+        self.assertNotIn("context_hungarian", captured[0]["name_rules"][0])
         with closing(translation.database(self.root)) as db:
             self.assertEqual(translation.translation_rows(db, self.key), {})
             self.assertEqual(db.execute("SELECT state FROM torah_jobs WHERE parasha=?", (self.key,)).fetchone()[0], "error")

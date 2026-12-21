@@ -162,14 +162,15 @@ Name searches send all existing AI verses with unambiguous source alignment
 to the model, including verses without the Hebrew name; this can substantially
 increase provider cost and processing time. Such suggestions require explicit
 selection in the review dialog.
-Future translation requests include the rules and their example context in
-addition to the editable prompt. The model may miss or misidentify names and
-inflections, including in new translations. Name searches run in the API
-process, use the same model/provider and may incur costs; startup marks
-unfinished searches interrupted. Applying or undoing is blocked while any
-translation job is queued or running. Preview snapshots and verse revisions
-prevent overwriting intervening edits; a changed source or publication status
-can require a new preview.
+Future translation requests include configured Hungarian names and their
+Hebrew example context, but not the example's Hungarian verse, in addition to
+the editable prompt. The model may miss or misidentify names and inflections,
+including in new translations. Name searches run in the API process, use the
+same model/provider and may incur costs; startup marks unfinished searches
+interrupted. Applying or undoing is blocked while any translation job is queued
+or running. Preview snapshots and verse revisions prevent overwriting
+intervening edits; a changed source or publication status can require a new
+preview.
 
 Generation uses `meforshim/llm.py` and its provider credentials. Optionally
 set `TORAH_TRANSLATION_MODEL` to a registered model (default `gpt-6-luna`).
@@ -187,7 +188,10 @@ portion defaults to traditional regardless of any previous global setting;
 admins explicitly publish each portion's AI translation separately. The public
 endpoint returns every current translation for AI-published portions, without
 per-verse approval. Existing translation and approval data are preserved.
-The model sees the Hebrew, traditional verse and immediate Hebrew context.
+The model sees the Hebrew and immediate Hebrew context, but not the existing
+Hungarian verse. It receives only extracted commentary links and the number of
+bold spans as formatting metadata; the Hungarian wording is generated from the
+Hebrew alone.
 The existing source reader's daily limit does not apply to these admin jobs;
 provider calls may incur costs. For local cross-origin use, the API permits
 `PUT` as well as `GET`, `POST` and `DELETE`.

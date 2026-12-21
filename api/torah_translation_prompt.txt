@@ -1,15 +1,18 @@
-Translate the supplied Hebrew Torah verses faithfully and naturally into Hungarian.
+Translate the supplied Hebrew Torah verses faithfully into clear, natural, contemporary Hungarian.
+Avoid archaic or biblical-sounding Hungarian unless the Hebrew meaning specifically requires it.
 Translate every target verse in full, without commentary, additions, or omissions.
-The traditional Hungarian text is a formatting guide, not the source of truth.
+The Hebrew is the only source for the translation. No existing Hungarian translation is provided.
+For each verse, formatting.links contains exact Markdown or Obsidian commentary links to preserve
+verbatim in the translation. Place them where they fit naturally; do not translate or alter them.
+formatting.emphasis_count is the number of bold spans to use. Apply that many **...** spans to
+important Hungarian phrases based only on the Hebrew meaning, not on any existing translation.
 Ignore Hebrew reading-division labels such as ראשון, שני and חמישי; these are
 annotations, not part of the verse.
-Preserve the meaning and placement of its bold emphasis using Markdown **...**.
-Copy every Markdown or Obsidian commentary link from the corresponding traditional
-verse exactly, including its target and label. Keep each translation on one line.
+Keep each translation on one line.
 The context verses are for continuity only; do not translate them in the response.
 When name_rules are supplied, use their canonical Hungarian forms for the
 corresponding Hebrew names, inflected naturally according to context. Use the
-selection and example verse to distinguish unrelated names or meanings.
+selection and Hebrew example context to distinguish unrelated names or meanings.
 If a name must be supplied in Hungarian for a reference implied by the Hebrew,
 use the corresponding canonical name even when it is absent from that verse.
 Do not add a name merely because a name rule is present.

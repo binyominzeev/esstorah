@@ -167,7 +167,7 @@ def batches(verses):
     batch = []
     size = 0
     for verse in verses:
-        length = len(verse["hebrew"]) + len(verse["traditional"])
+        length = len(verse["hebrew"]) + sum(map(len, LINK.findall(verse["traditional"])))
         if length > MAX_BATCH_CHARS:
             raise ValueError(f"{verse['ref']}: a vers túl hosszú a fordításhoz.")
         if batch and (verse["order"] != batch[-1]["order"] + 1 or len(batch) >= MAX_BATCH or size + length > MAX_BATCH_CHARS or
@@ -350,12 +350,18 @@ async def run_job(root, parasha, key, all_verses, targets, existing, prompt):
                     last = all_verses.index(batch[-1])
                     context = [v for v in (all_verses[first - 1:first] + all_verses[last + 1:last + 2]) if v["hebrew"]]
                     request = {"verses": [{"ref": v["ref"], "hebrew": v["hebrew"],
-                                           "traditional": v["traditional"]} for v in batch],
+                                           "formatting": {
+                                               "links": LINK.findall(v["traditional"]),
+                                               "emphasis_count": v["traditional"].count("**") // 2,
+                                           }} for v in batch],
                                "context": [{"ref": v["ref"], "hebrew": v["hebrew"]} for v in context]}
                     with closing(database(root)) as db:
                         names = name_rules(db)
                     if names:
-                        request["name_rules"] = names
+                        request["name_rules"] = [
+                            {key: name[key] for key in ("hebrew", "canonical", "selected", "context_hebrew")}
+                            for name in names
+                        ]
                     response = await llm.complete(llm.resolve(MODEL), prompt,
                                                   json.dumps(request, ensure_ascii=False), max_tokens=8000)
                     if response.error or response.truncated:
