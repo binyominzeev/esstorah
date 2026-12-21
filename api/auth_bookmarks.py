@@ -28,7 +28,10 @@ def settings():
 
 @lru_cache(maxsize=4)
 def jwks_for(issuer: str):
-    return jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json")
+    return jwt.PyJWKClient(
+        f"{issuer}/.well-known/jwks.json",
+        headers={"User-Agent": "esstorah/1.0"},
+    )
 
 
 def require_user(authorization: str = Header(default="")) -> str:

@@ -78,8 +78,10 @@ redirect.
 
 The API verifies JWT signatures, issuer, expiry and subject against Pocket ID's
 JWKS. Set `OIDC_AUDIENCE` to the access-token audience when the provider issues
-one; if unset, audience validation is disabled as in the setup guide. Access
-and refresh tokens are stored in browser localStorage, so an XSS in the main
+one; if unset, audience validation is disabled as in the setup guide. Access to
+the JWKS endpoint uses the `esstorah/1.0` User-Agent. Cloudflare or other
+network policies must allow the API server to reach it. Access and refresh
+tokens are stored in browser localStorage, so an XSS in the main
 site can expose them. Generated map pages are sandboxed, including when opened
 directly, to isolate their scripts from the site's storage. Serve the site over
 HTTPS in production. Access tokens are refreshed automatically; refresh errors

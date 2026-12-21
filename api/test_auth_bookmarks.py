@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import time
@@ -13,6 +14,26 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 import auth_bookmarks
+
+
+class JwksClientTests(unittest.TestCase):
+    def test_jwks_client_identifies_application_and_verifies_token(self):
+        auth_bookmarks.jwks_for.cache_clear()
+        self.addCleanup(auth_bookmarks.jwks_for.cache_clear)
+        client = auth_bookmarks.jwks_for("https://id.example")
+        self.assertEqual(client.headers["User-Agent"], "esstorah/1.0")
+
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
+        jwk.update({"kid": "test-key", "use": "sig", "alg": "RS256"})
+        token = jwt.encode({"sub": "alice"}, private_key, algorithm="RS256", headers={"kid": "test-key"})
+        with patch.object(client, "fetch_data", return_value={"keys": [jwk]}):
+            key = client.get_signing_key_from_jwt(token)
+            self.assertEqual(jwt.decode(token, key.key, algorithms=["RS256"])["sub"], "alice")
+            with self.assertRaises(jwt.InvalidSignatureError):
+                other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+                forged = jwt.encode({"sub": "alice"}, other_key, algorithm="RS256", headers={"kid": "test-key"})
+                jwt.decode(forged, key.key, algorithms=["RS256"])
 
 
 class BookmarkApiTests(unittest.TestCase):
