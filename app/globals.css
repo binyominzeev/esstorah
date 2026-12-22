@@ -226,7 +226,7 @@ body.panels-collapsed #chapter-bar{ left:70px; right:20px; }
     font:14px/1.5 var(--font-ui);
 }
 .upload-dialog::backdrop{ background:rgba(0,0,0,.7); }
-.upload-dialog-header{ display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.upload-dialog-header{ position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; align-items:center; gap:12px; margin:-8px 0; padding:8px 0; background:var(--ink-soft); }
 .upload-dialog-header h2{ margin:0; font-size:20px; color:var(--gold-bright); }
 .upload-dialog button{ font:inherit; color:var(--gold-bright); background:var(--ink); border:1px solid var(--gold-dim); border-radius:6px; padding:7px 10px; cursor:pointer; }
 .upload-dialog button:disabled{ opacity:.5; cursor:default; }
