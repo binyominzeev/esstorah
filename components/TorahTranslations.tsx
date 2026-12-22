@@ -132,7 +132,7 @@ export default function TorahTranslations({ nav, activeSlug }: { nav: NavBook[];
 
   return (
     <>
-      <button type="button" aria-label="Tórafordítások kezelése" title="Tórafordítások kezelése" onClick={open}><ActionIcon name="translate" /></button>
+      <button type="button" aria-label="Tórafordítások kezelése" onClick={open}><ActionIcon name="translate" /></button>
       <dialog ref={dialog} className="upload-dialog translation-dialog" aria-labelledby="translation-title"
         onClose={() => setOpened(false)}>
         <div className="upload-dialog-header">

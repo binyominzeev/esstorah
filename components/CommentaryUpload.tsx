@@ -82,7 +82,7 @@ export default function CommentaryUpload() {
 
   return (
     <>
-      <button type="button" aria-label="Kommentárok feltöltése" title="Kommentárok feltöltése" onClick={() => inputRef.current?.click()}><ActionIcon name="upload" /></button>
+      <button type="button" aria-label="Kommentárok feltöltése" onClick={() => inputRef.current?.click()}><ActionIcon name="upload" /></button>
       <input ref={inputRef} type="file" accept=".md,text/markdown" hidden onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = "";

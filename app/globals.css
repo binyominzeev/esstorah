@@ -176,7 +176,7 @@ body.panels-collapsed #chapter-bar{ left:70px; right:20px; }
 #sidebar > h2 a{ color:var(--gold-bright); }
 
 .auth-controls{ display:flex; flex-direction:column; align-items:flex-start; gap:10px; padding:14px 0; border-bottom:1px solid var(--ink-line); font-size:13px; }
-.auth-actions{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.auth-actions{ position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .auth-actions > :is(button, a){
     display:inline-flex; align-items:center; justify-content:center;
     width:44px; height:44px; padding:0; color:var(--text-light-soft); background:var(--ink);
@@ -186,6 +186,18 @@ body.panels-collapsed #chapter-bar{ left:70px; right:20px; }
 .auth-actions > :is(button, a):focus-visible{ outline:2px solid var(--gold); outline-offset:2px; }
 .auth-actions > button:disabled{ opacity:.5; cursor:default; }
 .auth-actions > :is(button, a) svg{ width:20px; height:20px; }
+.auth-actions > :is(button, a)::after{
+    content:attr(aria-label);
+    position:absolute; z-index:2; top:calc(100% + 6px); left:0;
+    max-width:100%; padding:7px 10px; border:1px solid var(--gold-dim); border-radius:7px;
+    background:var(--ink); color:var(--text-light); box-shadow:0 6px 18px rgba(0,0,0,.35);
+    font:12px/1.35 var(--font-ui); text-align:left; white-space:nowrap; pointer-events:none;
+    visibility:hidden;
+}
+.auth-actions > :is(button, a):focus-visible::after{ visibility:visible; }
+@media (hover:hover){
+    .auth-actions > :is(button, a):hover::after{ visibility:visible; }
+}
 .auth-controls > p{ color:#d98c8c; margin:0; }
 .upload-dialog.history-dialog{ width:min(660px, calc(100vw - 32px)); }
 .history-eyebrow{ margin:0 0 4px; color:var(--text-light-soft); font-size:11px; letter-spacing:.08em; text-transform:uppercase; }

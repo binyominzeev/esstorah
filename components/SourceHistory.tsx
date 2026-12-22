@@ -34,7 +34,7 @@ export default function SourceHistory({ slug }: { slug: string }) {
 
   return (
     <>
-      <button type="button" aria-label="AI-fordítások előzményei" title="AI-fordítások előzményei" onClick={() => {
+      <button type="button" aria-label="AI-fordítások előzményei" onClick={() => {
         setEntries(null); setError(""); setOpened(true); dialog.current?.showModal();
       }}><ActionIcon name="history" /></button>
       <dialog ref={dialog} className="upload-dialog history-dialog" aria-labelledby="history-title" onClose={() => setOpened(false)}>

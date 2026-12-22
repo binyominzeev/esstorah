@@ -59,11 +59,11 @@ export default function Sidebar({ nav }: { nav: NavBook[] }) {
         <div className="auth-controls">
           {authenticated && <span>Üdv, {name}!</span>}
           <div className="auth-actions">
-            <button type="button" disabled={!ready} aria-label={authenticated ? "Kilépés" : "Belépés / regisztráció"} title={authenticated ? "Kilépés" : "Belépés / regisztráció"} onClick={() => authenticated ? logout() : void login()}>
+            <button type="button" disabled={!ready} aria-label={authenticated ? "Kilépés" : "Belépés / regisztráció"} onClick={() => authenticated ? logout() : void login()}>
               <ActionIcon name={authenticated ? "logout" : "login"} />
             </button>
-            {authenticated && needsLogin && <button type="button" aria-label="Újra bejelentkezem" title="Újra bejelentkezem" onClick={() => void login()}><ActionIcon name="login" /></button>}
-            <Link href={currentParasha ? `/bookmarks?parasha=${encodeURIComponent(activeSlug)}` : "/bookmarks"} aria-label="Könyvjelzőim" title="Könyvjelzőim" onClick={() => setOpen(false)}><ActionIcon name="bookmark" /></Link>
+            {authenticated && needsLogin && <button type="button" aria-label="Újra bejelentkezem" onClick={() => void login()}><ActionIcon name="login" /></button>}
+            <Link href={currentParasha ? `/bookmarks?parasha=${encodeURIComponent(activeSlug)}` : "/bookmarks"} aria-label="Könyvjelzőim" onClick={() => setOpen(false)}><ActionIcon name="bookmark" /></Link>
             {currentParasha && <SourceHistory key={activeSlug} slug={activeSlug} />}
             {isAdmin && <CommentaryUpload />}
             {isAdmin && <TorahTranslations nav={nav} activeSlug={activeSlug} />}
