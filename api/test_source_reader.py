@@ -217,6 +217,69 @@ class SourceReaderTests(unittest.TestCase):
             self.assertEqual(self.client.get(self.url + "/text", params={**params, "path": "x"}).status_code, 422)
             self.assertEqual(self.client.get(self.url + "/text", params={**params, "path": "nn"}).status_code, 404)
 
+    def test_history_lists_only_cached_translations_with_map_context_and_neighbor_paths(self):
+        folder = self.out / "Genesis.1.1"
+        result = {
+            "groups": [{"title": "בראשית", "clusters": [{"question": "Miért?", "answers": [
+                {"sources": [{"commentator": "Rashi", "ref": self.ref}]},
+            ]}]}],
+        }
+        (folder / "result-test.json").write_text(json.dumps(result), encoding="utf-8")
+        following = "Rashi on Genesis 1:1:2"
+        sources = {
+            self.ref: self.source(following=following),
+            following: self.source("המשך", following, previous=self.ref),
+        }
+        with patch.object(source_reader, "fetch_text", new=AsyncMock(side_effect=lambda ref: sources[ref])), \
+                patch.object(source_reader.llm, "complete", new=AsyncMock(return_value=SimpleNamespace(
+                    text='{"paragraphs":[{"translation":"Fordítás"}]}', error=None, truncated=False))):
+            self.client.get(self.url + "/text", params={"ref": self.ref, "path": "n"})
+            self.client.post(self.url + "/translation", params={"ref": self.ref, "path": "n"},
+                             headers=self.headers("המשך"))
+        with patch("commentary_upload.parasha_for_slug", return_value=(self.out, self.out / "1 Berésit" / "test")), \
+                patch("commentary_upload.parasha_verses", return_value={(1, 1), (1, 2)}), \
+                patch.object(source_reader, "fetch_text", new=AsyncMock()) as fetch, \
+                patch.object(source_reader.llm, "complete", new=AsyncMock()) as complete:
+            response = self.client.get("/api/source-history/test")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"entries": [{
+                "mapRef": "Genesis.1.1", "ref": self.ref, "path": "n", "sourceRef": following,
+                "commentator": "Rashi", "segment": "בראשית", "question": "Miért?",
+            }]})
+            fetch.assert_not_awaited()
+            complete.assert_not_awaited()
+            source_file = folder / "source-texts" / f"{source_reader.source_hash(following)}.json"
+            source_file.write_text(json.dumps(self.source("שונה", following)), encoding="utf-8")
+            self.assertEqual(self.client.get("/api/source-history/test").json(), {"entries": []})
+
+    def test_history_reports_invalid_cached_translation(self):
+        folder = self.out / "Genesis.1.1"
+        source_reader.save_json(folder / "source-texts" / f"{source_reader.source_hash(self.ref)}.json", self.source())
+        key = source_reader.translation_key(self.ref, "בראשית")
+        source_reader.save_json(folder / "source-translations" / f"{key}.json", {"paragraphs": []})
+        with patch("commentary_upload.parasha_for_slug", return_value=(self.out, self.out / "1 Berésit" / "test")), \
+                patch("commentary_upload.parasha_verses", return_value={(1, 1)}):
+            self.assertEqual(self.client.get("/api/source-history/test").status_code, 500)
+
+    def test_history_includes_existing_direct_cache_only_for_portion_verses(self):
+        for dot in ("Genesis.1.1", "Genesis.1.2"):
+            folder = self.out / dot
+            folder.mkdir(exist_ok=True)
+            (folder / "result-test.json").write_text(json.dumps({
+                "groups": [{"title": "szövegrész", "clusters": [{"question": "Kérdés?", "answers": [
+                    {"commentator": "Rashi", "ref": self.ref},
+                ]}]}],
+            }), encoding="utf-8")
+            source_reader.save_json(folder / "source-texts" / f"{source_reader.source_hash(self.ref)}.json", self.source())
+            source_reader.save_json(folder / "source-translations" / f"{source_reader.translation_key(self.ref, 'בראשית')}.json",
+                                    {"paragraphs": [{"hebrew": "בראשית", "translation": "Kezdetben."}]})
+        with patch("commentary_upload.parasha_for_slug", return_value=(self.out, self.out / "1 Berésit" / "test")), \
+                patch("commentary_upload.parasha_verses", return_value={(1, 1)}):
+            entries = self.client.get("/api/source-history/test").json()["entries"]
+            self.assertEqual(len(entries), 1)
+            self.assertEqual((entries[0]["mapRef"], entries[0]["path"], entries[0]["question"]),
+                             ("Genesis.1.1", "", "Kérdés?"))
+
     def test_navigation_uses_segments_before_section_neighbors(self):
         segment = {"ref": self.ref, "sectionRef": "Rashi on Genesis 1:1",
                    "sections": ["1", "1", "1"], "toSections": ["1", "1", "1"], "textDepth": 3,

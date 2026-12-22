@@ -7,6 +7,8 @@ import type { NavBook } from "@/lib/types";
 import { useAuth } from "./AuthProvider";
 import CommentaryUpload from "./CommentaryUpload";
 import TorahTranslations from "./TorahTranslations";
+import ActionIcon from "./ActionIcon";
+import SourceHistory from "./SourceHistory";
 
 export default function Sidebar({ nav }: { nav: NavBook[] }) {
   const pathname = usePathname();
@@ -57,11 +59,12 @@ export default function Sidebar({ nav }: { nav: NavBook[] }) {
         <div className="auth-controls">
           {authenticated && <span>Üdv, {name}!</span>}
           <div className="auth-actions">
-            <button type="button" disabled={!ready} onClick={() => authenticated ? logout() : void login()}>
-              {authenticated ? "Kilépés" : "Belépés / regisztráció"}
+            <button type="button" disabled={!ready} aria-label={authenticated ? "Kilépés" : "Belépés / regisztráció"} title={authenticated ? "Kilépés" : "Belépés / regisztráció"} onClick={() => authenticated ? logout() : void login()}>
+              <ActionIcon name={authenticated ? "logout" : "login"} />
             </button>
-            {authenticated && needsLogin && <button type="button" onClick={() => void login()}>Újra bejelentkezem</button>}
-            <Link href={currentParasha ? `/bookmarks?parasha=${encodeURIComponent(activeSlug)}` : "/bookmarks"} onClick={() => setOpen(false)}>Könyvjelzőim</Link>
+            {authenticated && needsLogin && <button type="button" aria-label="Újra bejelentkezem" title="Újra bejelentkezem" onClick={() => void login()}><ActionIcon name="login" /></button>}
+            <Link href={currentParasha ? `/bookmarks?parasha=${encodeURIComponent(activeSlug)}` : "/bookmarks"} aria-label="Könyvjelzőim" title="Könyvjelzőim" onClick={() => setOpen(false)}><ActionIcon name="bookmark" /></Link>
+            {currentParasha && <SourceHistory key={activeSlug} slug={activeSlug} />}
             {isAdmin && <CommentaryUpload />}
             {isAdmin && <TorahTranslations nav={nav} activeSlug={activeSlug} />}
           </div>

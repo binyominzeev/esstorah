@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
+import ActionIcon from "./ActionIcon";
 
 type Note = { number: number; refs: string; markdown: string; selected: boolean; existing: boolean };
 type Preview = { parasha: string; book: string; notes: Note[] };
@@ -81,7 +82,7 @@ export default function CommentaryUpload() {
 
   return (
     <>
-      <button type="button" className="upload-trigger" onClick={() => inputRef.current?.click()}>Feltöltés</button>
+      <button type="button" aria-label="Kommentárok feltöltése" title="Kommentárok feltöltése" onClick={() => inputRef.current?.click()}><ActionIcon name="upload" /></button>
       <input ref={inputRef} type="file" accept=".md,text/markdown" hidden onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = "";

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { NavBook } from "@/lib/types";
 import { useAuth } from "./AuthProvider";
+import ActionIcon from "./ActionIcon";
 
 type Summary = {
   book: string; name: string; slug: string; total: number; translated: number;
@@ -131,7 +132,7 @@ export default function TorahTranslations({ nav, activeSlug }: { nav: NavBook[];
 
   return (
     <>
-      <button type="button" className="upload-trigger" onClick={open}>Fordítások</button>
+      <button type="button" aria-label="Tórafordítások kezelése" title="Tórafordítások kezelése" onClick={open}><ActionIcon name="translate" /></button>
       <dialog ref={dialog} className="upload-dialog translation-dialog" aria-labelledby="translation-title"
         onClose={() => setOpened(false)}>
         <div className="upload-dialog-header">

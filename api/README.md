@@ -34,6 +34,12 @@ and sections. To refresh a saved source, remove its entry from that map's
 `SOURCE_TRANSLATION_MODEL` selects an `llm.py` model (default: `gpt-6-luna`);
 `MAX_SOURCE_TRANSLATIONS_PER_DAY` limits new translation attempts per API process
 (default: 200). Existing cached translations do not count against this limit.
+The sidebar's AI-translation history lists already cached source translations
+for the current portion, including cached neighboring segments, together with
+their question-map context. It is shared by all readers, not personal browsing
+history, and only includes sources still reachable from the latest map and
+translations matching the current source text and model. Opening the list does
+not start translations. `GET /api/source-history/{slug}` supplies this list.
 The source must appear in the latest question-map result. The API process needs
 write access to the output directory and network access to Sefaria and the model
 provider. The separate daily limit, like the map limit, resets on process restart.

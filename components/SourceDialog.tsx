@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 const API = process.env.NEXT_PUBLIC_API_BASE ?? "/api";
 
 export default function SourceDialog({ source, onClose }: {
-  source: { mapRef: string; ref: string } | null;
+  source: { mapRef: string; ref: string; path?: string } | null;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -24,7 +24,7 @@ export default function SourceDialog({ source, onClose }: {
       {source && <iframe
         className="source-dialog-frame"
         title="Forrásolvasó"
-        src={`${API}/map/${encodeURIComponent(source.mapRef)}/source?${new URLSearchParams({ ref: source.ref })}`}
+        src={`${API}/map/${encodeURIComponent(source.mapRef)}/source?${new URLSearchParams({ ref: source.ref, ...(source.path ? { path: source.path } : {}) })}`}
       />}
     </dialog>
   );

@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 import time
+from collections import deque
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -346,6 +347,73 @@ def source_hash(source: str) -> str:
     return hashlib.sha256(source.encode("utf-8")).hexdigest()
 
 
+def translation_key(ref: str, source: str) -> str:
+    return hashlib.sha256(json.dumps([ref, source, MODEL, "aligned-v1"], ensure_ascii=False).encode()).hexdigest()
+
+
+def valid_translation(cached: object, source: str) -> bool:
+    return (isinstance(cached, dict) and isinstance(cached.get("paragraphs"), list) and bool(cached["paragraphs"]) and
+            all(isinstance(p, dict) and isinstance(p.get("hebrew"), str) and p["hebrew"].strip()
+                and isinstance(p.get("translation"), str) and p["translation"].strip()
+                for p in cached["paragraphs"]) and
+            "".join(p["hebrew"] for p in cached["paragraphs"]) == source)
+
+
+def history_for_map(out: Path, dot: str) -> list[dict]:
+    folder = out / dot
+    files = list(folder.glob("result-*.json"))
+    if not files:
+        return []
+    try:
+        result = json.loads(max(files, key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8"))
+        entries = []
+        seen = set()
+        for group in result.get("groups", []):
+            for cluster in group.get("clusters", []):
+                for answer in cluster.get("answers", []):
+                    for item in answer.get("sources") or ([answer] if answer.get("commentator") else []):
+                        root = item.get("ref")
+                        if not isinstance(root, str) or not root:
+                            continue
+                        queue = deque([(root, "")])
+                        visited = set()
+                        while queue:
+                            ref, path = queue.popleft()
+                            if ref in visited:
+                                continue
+                            visited.add(ref)
+                            source_file = folder / "source-texts" / f"{source_hash(ref)}.json"
+                            if not source_file.is_file():
+                                continue
+                            source = json.loads(source_file.read_text(encoding="utf-8"))
+                            actual_ref, text = source["ref"], source["text"]
+                            if not isinstance(actual_ref, str) or not isinstance(text, str):
+                                raise ValueError("Invalid cached source")
+                            translated = folder / "source-translations" / f"{translation_key(actual_ref, text)}.json"
+                            if source.get("language", "he") == "he" and translated.is_file():
+                                cached = json.loads(translated.read_text(encoding="utf-8"))
+                                if not valid_translation(cached, text):
+                                    raise ValueError("Invalid cached translation")
+                                entry = {
+                                    "mapRef": dot, "ref": root, "path": path, "sourceRef": actual_ref,
+                                    "commentator": item.get("commentator") or root,
+                                    "segment": group.get("title") or "", "question": cluster.get("question") or "",
+                                }
+                                identity = tuple(entry.values())
+                                if identity not in seen:
+                                    seen.add(identity)
+                                    entries.append(entry)
+                            if len(path) < 100:
+                                for direction, key in (("p", "prev"), ("n", "next")):
+                                    neighbor = source.get(key)
+                                    if isinstance(neighbor, str) and neighbor not in visited:
+                                        queue.append((neighbor, path + direction))
+        return entries
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        log.exception("Could not read translation history for %s", dot)
+        raise HTTPException(500, "A fordítási előzmények nem olvashatók.")
+
+
 def aligned_paragraphs(source: str, paragraphs: object) -> list[dict]:
     if not isinstance(paragraphs, list) or not paragraphs:
         raise ValueError("Missing paragraphs")
@@ -412,6 +480,25 @@ async def cached_source(out: Path, dot: str, ref: str) -> dict:
 def router(out: Path, parse) -> APIRouter:
     routes = APIRouter()
 
+    @routes.get("/api/source-history/{slug}")
+    def history(slug: str):
+        from commentary_upload import parasha_for_slug, parasha_verses
+
+        books = {"1 Berésit": "Genesis", "2 Smot": "Exodus", "3 Vájikrá": "Leviticus",
+                 "4 Bámidbár": "Numbers", "5 Devárim": "Deuteronomy"}
+        try:
+            _, parasha = parasha_for_slug(slug)
+            book = books.get(parasha.parent.name)
+            if not book:
+                raise HTTPException(404, "Ehhez a könyvhöz nem érhető el fordítási előzmény.")
+            entries = []
+            for chapter, verse in sorted(parasha_verses(parasha)):
+                entries.extend(history_for_map(out, f"{book}.{chapter}.{verse}"))
+            return {"entries": entries}
+        except OSError:
+            log.exception("Could not load translation history for %s", slug)
+            raise HTTPException(500, "A fordítási előzmények nem tölthetők be.")
+
     def check(map_ref: str, ref: str) -> str:
         dot, _ = parse(map_ref)
         if not allowed_ref(out, dot, ref):
@@ -465,17 +552,13 @@ def router(out: Path, parse) -> APIRouter:
             raise HTTPException(409, "A forrás megváltozott. Frissítsd az oldalt a fordításhoz.")
         if len(source) > MAX_TEXT_CHARS:
             raise HTTPException(413, "A forrás túl hosszú az automatikus fordításhoz.")
-        key = hashlib.sha256(json.dumps([ref, source, MODEL, "aligned-v1"], ensure_ascii=False).encode()).hexdigest()
+        key = translation_key(ref, source)
         path = out / dot / "source-translations" / f"{key}.json"
         async with translation_locks[int(key[:8], 16) % len(translation_locks)]:
             if path.exists():
                 try:
                     cached = json.loads(path.read_text(encoding="utf-8"))
-                    if (isinstance(cached.get("paragraphs"), list) and cached["paragraphs"] and
-                            all(isinstance(p, dict) and isinstance(p.get("hebrew"), str) and p["hebrew"].strip()
-                                and isinstance(p.get("translation"), str) and p["translation"].strip()
-                                for p in cached["paragraphs"]) and
-                            "".join(p["hebrew"] for p in cached["paragraphs"]) == source):
+                    if valid_translation(cached, source):
                         return cached
                     raise ValueError("Invalid cached translation")
                 except (OSError, ValueError, AttributeError):
