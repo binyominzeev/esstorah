@@ -40,6 +40,9 @@ their question-map context. It is shared by all readers, not personal browsing
 history, and only includes sources still reachable from the latest map and
 translations matching the current source text and model. Opening the list does
 not start translations. `GET /api/source-history/{slug}` supplies this list.
+Each entry links directly to its parasha/verse/commentator/segment URL and opens
+the same source reader. The sample nginx config maps these deep links to the
+static parasha page; apply that location rule when updating an existing deployment.
 The source must appear in the latest question-map result. The API process needs
 write access to the output directory and network access to Sefaria and the model
 provider. The separate daily limit, like the map limit, resets on process restart.

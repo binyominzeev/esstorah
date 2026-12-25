@@ -13,6 +13,10 @@ server {
     index index.html;
 
     # /Slug/17 or /Slug/17/14 -> Slug.html (verse highlight happens client-side)
+    location ~ ^/([^/]+)/\d+/\d+/[^/]+/[^/]+/?$ {
+        try_files /$1.html =404;
+    }
+
     location ~ ^/([^/]+)/\d+(/\d+)?/?$ {
         try_files /$1.html =404;
     }
